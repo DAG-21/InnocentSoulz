@@ -51,7 +51,7 @@ export const toBlip = (r: PublicBlipRow): MapBlip => ({
 });
 
 export const photoPublicUrl = (supabaseUrl: string, path: string): string =>
-  `${supabaseUrl}/storage/v1/object/public/blip-photos/${path}`;
+  `${supabaseUrl}/storage/v1/object/public/blip-photos/${path.split('/').map(encodeURIComponent).join('/')}`;
 
 export const formatDistanceKm = (meters: number): string =>
   `${(Number.isFinite(meters) && meters > 0 ? meters / 1000 : 0).toFixed(1)} km`;

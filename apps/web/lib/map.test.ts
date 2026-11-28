@@ -91,3 +91,11 @@ describe('config helpers', () => {
     expect(MUMBAI).toEqual({ lng: 72.8777, lat: 19.076 });
   });
 });
+
+describe('photoPublicUrl encoding', () => {
+  it('encodes each path segment', () => {
+    expect(photoPublicUrl('http://h', 'e2e/a b/c#d.png')).toBe(
+      'http://h/storage/v1/object/public/blip-photos/e2e/a%20b/c%23d.png',
+    );
+  });
+});

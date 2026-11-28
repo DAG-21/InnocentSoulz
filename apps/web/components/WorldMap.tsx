@@ -2,7 +2,7 @@
 
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   MUMBAI,
   photoPublicUrl,
@@ -13,6 +13,7 @@ import {
   type MapBlip,
   type PublicBlipRow,
 } from '../lib/map';
+import { createBlipPoller } from '../lib/blipPoller';
 import { getSupabase } from '../lib/supabase';
 
 // Live updates: poll public_blips every 10 s and refetch when the tab becomes visible again.
@@ -46,7 +47,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    map.on('error', () => {}); // tile or style failures must not break markers
+    map.on('error', () => {}); // tile/style failures are cosmetic (markers are DOM); only data failures are announced
     const publish = () => {
       const c = map.getCenter();
       container.dataset.lng = c.lng.toFixed(4);
@@ -78,28 +79,30 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     };
   }, [center]);
 
-  const load = useCallback(async () => {
-    const { data, error } = await getSupabase()
-      .from('public_blips')
-      .select('id, lat, lng, animal_type, need, description, status, created_at, photo_paths, report_count')
-      .order('created_at', { ascending: false })
-      .limit(1000);
-    if (error || !data) return; // keep what we have; try again on the next tick
-    setBlips((data as PublicBlipRow[]).map(toBlip));
-  }, []);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), POLL_MS);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void load();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [load]);
+    const poller = createBlipPoller<MapBlip[]>({
+      fetchBlips: async () => {
+        const { data, error } = await getSupabase()
+          .from('public_blips')
+          .select('id, lat, lng, animal_type, need, description, status, created_at, photo_paths, report_count')
+          .order('created_at', { ascending: false })
+          .limit(1000);
+        if (error || !data) throw error ?? new Error('no data');
+        return (data as PublicBlipRow[]).map(toBlip);
+      },
+      onData: (list) => {
+        setBlips(list);
+        setRefreshFailed(false);
+      },
+      onError: () => setRefreshFailed(true), // keep the last good data
+      intervalMs: POLL_MS,
+      doc: document,
+    });
+    poller.start();
+    return () => poller.stop();
+  }, []);
 
   // Reconcile markers with the latest data (add new, update changed, remove attended).
   // Runs after the map effect (same commit), so mapRef is set.
@@ -156,6 +159,9 @@ export default function WorldMap({ center }: { center?: LatLng }) {
           OpenFreeMap
         </a>
         .
+      </p>
+      <p role="status" className="hint map-attribution">
+        {refreshFailed ? 'Could not refresh animals nearby. Retrying…' : ''}
       </p>
       {selected && (
         <section className="blip-details" aria-label="Selected report" data-testid="blip-details">

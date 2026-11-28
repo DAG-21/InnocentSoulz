@@ -82,6 +82,7 @@ test('map can zoom out to world view', async ({ page }) => {
     .poll(
       async () => {
         await zoomOut.click();
+        await page.waitForTimeout(450); // let the zoom animation settle
         return Number(await map.getAttribute('data-zoom'));
       },
       { timeout: 30_000, intervals: [400] },
@@ -133,6 +134,24 @@ test('attended blips disappear from the map', async ({ page }) => {
     await expect(marker(page, type)).toBeVisible();
     await withDb((sql) => sql`update blips set status = 'attended', attended_at = now() where id = ${blip.id}`);
     await expect(marker(page, type)).toHaveCount(0, { timeout: 25_000 });
+  } finally {
+    await deleteBlip(blip.id);
+  }
+});
+
+test('a failing data fetch shows an announced retry note, keeps the last data, and clears on recovery', async ({ page }) => {
+  const type = uniqueType('Emu');
+  const blip = await seedBlip({ animalType: type });
+  try {
+    await page.goto('/');
+    await expect(marker(page, type)).toBeVisible();
+    const note = page.getByRole('status').filter({ hasText: 'Could not refresh animals nearby' });
+    await expect(note).toHaveCount(0);
+    await page.route('**/rest/v1/public_blips*', (route) => route.abort('connectionfailed'));
+    await expect(note).toBeVisible({ timeout: 25_000 });
+    await expect(marker(page, type)).toBeVisible(); // last good data stays
+    await page.unroute('**/rest/v1/public_blips*');
+    await expect(note).toHaveCount(0, { timeout: 25_000 });
   } finally {
     await deleteBlip(blip.id);
   }
