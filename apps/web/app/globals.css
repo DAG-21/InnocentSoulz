@@ -197,3 +197,56 @@ textarea {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Map */
+.map-breakout {
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+}
+
+.map-canvas {
+  height: 60vh;
+  min-height: 20rem;
+  background: #e6ecef;
+}
+
+.map-attribution,
+.blip-details {
+  padding: 0 1rem;
+  max-width: 36rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.blip-marker {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.blip-marker[data-status='responding'] {
+  background: #2f7d32;
+}
+
+.resources {
+  padding: 0;
+  list-style: none;
+}
+
+.resources li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.track-meta dt {
+  font-weight: 600;
+}
+
+.track-meta dd {
+  margin: 0 0 0.5rem;
+}

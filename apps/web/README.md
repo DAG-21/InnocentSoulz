@@ -17,6 +17,23 @@ The reporter flow needs camera and GPS, which browsers only allow on HTTPS (`htt
 inlined into the bundle. The build aborts up front, listing whatever is missing (`next.config.mjs`). Production never
 falls back to the Turnstile test key (fail closed). `next dev` and the e2e suite use the test key by default.
 
+## Map
+
+The home page shows a MapLibre GL world map (client component, loaded without SSR). It opens on the user's location
+when permission is granted, otherwise on Mumbai, and zooms out to the whole world.
+
+- `NEXT_PUBLIC_MAP_STYLE_URL` (optional, not needed at build time): MapLibre style URL. Defaults to OpenFreeMap
+  `https://tiles.openfreemap.org/styles/liberty` (free, no key; its attribution stays visible under the map). The
+  public openstreetmap.org tile server must not be used in production. Blip markers are DOM elements, so they work
+  even if tiles fail to load.
+- Data: anonymous browsers read only the `public_blips` view (open and responding blips; migration 0006 hides
+  attended ones) and the `nearest_resources` RPC with the anon key.
+- Live updates: polling, not Realtime. The map refetches `public_blips` every 10 s and whenever the tab becomes
+  visible again, so new blips appear and attended ones disappear within about 10 s without reloading. (A Realtime
+  Broadcast trigger would need private-channel authorization for anonymous clients, which is not worth it for v1.)
+- `/track/<token>` is server-rendered from the `track-blip` edge function, with `noindex`, `Referrer-Policy:
+  no-referrer` and no-store caching because the token is a secret.
+
 ## Unit tests
 
     pnpm --filter web test

@@ -21,5 +21,20 @@ export default function nextConfig(phase) {
       process.exit(1);
     }
   }
-  return { transpilePackages: ['shared'] };
+  return {
+    transpilePackages: ['shared'],
+    async headers() {
+      // The tracking token is a secret in the URL.
+      return [
+        {
+          source: '/track/:path*',
+          headers: [
+            { key: 'Referrer-Policy', value: 'no-referrer' },
+            { key: 'Cache-Control', value: 'no-store, max-age=0' },
+            { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          ],
+        },
+      ];
+    },
+  };
 }
