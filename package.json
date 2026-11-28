@@ -1,0 +1,8 @@
+{
+  "name": "innocentsoulz",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "test": "pnpm -r test"
+  }
+}

@@ -1,0 +1,15 @@
+import { z } from 'zod';
+import { NEED_TYPES } from './types';
+
+export const createBlipInputSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  animalType: z.string(),
+  need: z.enum(NEED_TYPES),
+  description: z.string().max(1000),
+  contactPhone: z.string().optional(),
+  photoPaths: z.array(z.string()).min(1).max(5),
+  idempotencyKey: z.string().uuid(),
+});
+
+export type CreateBlipInput = z.infer<typeof createBlipInputSchema>;
