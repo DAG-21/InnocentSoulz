@@ -3,7 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "vitest run --passWithNoTests --no-file-parallelism" },
-  "dependencies": { "postgres": "^3.4.4", "shared": "workspace:*", "zod": "^3.23.8" },
-  "devDependencies": { "typescript": "^5.5.0", "vitest": "^2.1.0" }
+  "scripts": {
+    "vendor": "node vendor-shared.mjs",
+    "test": "vitest run --passWithNoTests --no-file-parallelism"
+  },
+  "dependencies": {
+    "postgres": "^3.4.4",
+    "shared": "workspace:*",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.1.0"
+  }
 }
