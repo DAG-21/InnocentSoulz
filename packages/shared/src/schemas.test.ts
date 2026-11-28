@@ -29,6 +29,9 @@ describe('createBlipInputSchema', () => {
     const photoPaths = ['1', '2', '3', '4', '5', '6'].map((n) => `${n}.jpg`);
     expect(createBlipInputSchema.safeParse({ ...valid, photoPaths }).success).toBe(false);
   });
+  it('rejects an empty animalType', () => {
+    expect(createBlipInputSchema.safeParse({ ...valid, animalType: '' }).success).toBe(false);
+  });
   it('rejects a non-uuid idempotencyKey', () => {
     expect(createBlipInputSchema.safeParse({ ...valid, idempotencyKey: 'nope' }).success).toBe(false);
   });
