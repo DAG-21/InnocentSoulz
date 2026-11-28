@@ -38,23 +38,33 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array {
       i += 1; // fill byte
       continue;
     }
-    if (marker === 0xd9 || marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (marker === 0xd9) {
+      out.push(bytes.subarray(i, i + 2));
+      return concat(out); // anything after EOI (MPF, gain maps, appended data) is dropped
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       out.push(bytes.subarray(i, i + 2));
       i += 2;
-      if (marker === 0xd9) break;
       continue;
     }
     if (i + 4 > bytes.length) throw new InvalidImageError('malformed JPEG');
     const end = i + 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
     if (end > bytes.length) throw new InvalidImageError('malformed JPEG');
-    if (marker === 0xda) {
-      out.push(bytes.subarray(i)); // scan data up to EOI is copied verbatim
-      return concat(out);
-    }
     if (!isMetadataMarker(marker)) out.push(bytes.subarray(i, end));
     i = end;
+    if (marker === 0xda) {
+      // Entropy-coded data runs until the next real marker (not FF00 stuffing or RSTn).
+      const scanStart = i;
+      while (
+        i + 1 < bytes.length &&
+        !(bytes[i] === 0xff && bytes[i + 1] !== 0x00 && !(bytes[i + 1] >= 0xd0 && bytes[i + 1] <= 0xd7))
+      ) {
+        i += 1;
+      }
+      out.push(bytes.subarray(scanStart, i));
+    }
   }
-  return concat(out);
+  throw new InvalidImageError('truncated JPEG (no EOI)');
 }
 
 const PNG_METADATA_CHUNKS = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME']);
@@ -71,9 +81,9 @@ export function stripPng(bytes: Uint8Array): Uint8Array {
     if (end > bytes.length) throw new InvalidImageError('malformed PNG');
     if (!PNG_METADATA_CHUNKS.has(type)) out.push(bytes.subarray(i, end));
     i = end;
-    if (type === 'IEND') break;
+    if (type === 'IEND') return concat(out); // data after IEND is dropped
   }
-  return concat(out);
+  throw new InvalidImageError('truncated PNG (no IEND)');
 }
 
 export function stripMetadata(bytes: Uint8Array): { bytes: Uint8Array; contentType: string } {

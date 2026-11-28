@@ -20,6 +20,7 @@ const sql = postgres(env('SUPABASE_DB_URL'), { prepare: false, max: 3 });
 const deps: Deps = {
   sql,
   ipSalt: env('IP_HASH_SALT'),
+  allowedOrigin: Deno.env.get('ALLOWED_ORIGIN') ?? '*', // set a real origin in production
   now: () => new Date(),
   async verifyTurnstile(token, ip) {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {

@@ -15,13 +15,20 @@ export interface Deps {
   notify(blipId: string): void | Promise<void>;
   now(): Date;
   ipSalt: string;
+  /** Value for Access-Control-Allow-Origin. Defaults to '*' (local dev only). */
+  allowedOrigin?: string;
 }
 
 const payloadSchema = createBlipInputSchema.extend({ turnstileToken: z.string().min(1) });
 const PHOTO_NAME = /^(animal|surroundings)[A-Za-z0-9._-]*$/;
 
-const reply = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const corsHeaders = (origin: string) => ({
+  'access-control-allow-origin': origin,
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'authorization, apikey, x-client-info, content-type',
+  'access-control-max-age': '86400',
+  vary: 'origin',
+});
 
 const hex = (buf: ArrayBuffer) =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -33,9 +40,13 @@ function newTrackingToken(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+// The first x-forwarded-for entry is client-controlled, so it is never used.
+// Prefer the platform header; otherwise take the entry appended by the nearest proxy.
 function clientIp(request: Request): string {
-  const fwd = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return fwd || request.headers.get('cf-connecting-ip') || 'unknown';
+  const platform = request.headers.get('cf-connecting-ip')?.trim();
+  if (platform) return platform;
+  const hops = request.headers.get('x-forwarded-for')?.split(',').map((h) => h.trim()).filter(Boolean);
+  return hops?.[hops.length - 1] || 'unknown';
 }
 
 interface Photo {
@@ -47,6 +58,10 @@ interface Photo {
 type Outcome = { blipId: string; merged: boolean; notify: boolean };
 
 export async function handleCreateBlip(request: Request, deps: Deps): Promise<Response> {
+  const cors = corsHeaders(deps.allowedOrigin ?? '*');
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  const reply = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
   if (request.method !== 'POST') return reply(405, { error: 'method not allowed' });
   try {
     const ip = clientIp(request);
@@ -154,6 +169,11 @@ async function store(
                where id = ${replay[0].id}`;
       return { blipId: replay[0].id, merged: replay[0].merged, notify: false };
     }
+
+    // Serialise the duplicate lookup + insert across all new reports. `for update` only
+    // locks existing rows, so without this two concurrent first reports at the same spot
+    // would both miss each other. Lock order is always idempotency key, then this one.
+    await tx`select pg_advisory_xact_lock(hashtext('create-blip:spatial-merge'))`;
 
     const [setting] = await tx<{ value: unknown }[]>`
       select value from settings where key = 'duplicate_radius_m'`;

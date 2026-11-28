@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
 import { handleCreateBlip, MAX_PHOTO_BYTES, RATE_LIMIT_MAX, type Deps } from './handler.ts';
+import { InvalidImageError, stripJpeg, stripPng } from './photos.ts';
 
 const sql = postgres('postgresql://postgres:postgres@127.0.0.1:55322/postgres', { onnotice: () => {} });
 
@@ -28,11 +29,15 @@ let uploads: Map<string, { bytes: Uint8Array; contentType: string }>;
 let notified: string[];
 let turnstileOk: boolean;
 let nowMs: number;
+let seenIps: string[];
 
 function deps(): Deps {
   return {
     sql,
-    verifyTurnstile: async () => turnstileOk,
+    verifyTurnstile: async (_token, ip) => {
+      seenIps.push(ip);
+      return turnstileOk;
+    },
     uploadPhoto: async (path, bytes, contentType) => void uploads.set(path, { bytes, contentType }),
     notify: (blipId) => void notified.push(blipId),
     now: () => new Date(nowMs),
@@ -53,6 +58,7 @@ interface Opts {
   idempotencyKey?: string;
   files?: Record<string, Uint8Array>;
   ip?: string;
+  headers?: Record<string, string>;
   payload?: unknown;
 }
 function req(o: Opts = {}): Request {
@@ -76,7 +82,7 @@ function req(o: Opts = {}): Request {
   return new Request('http://localhost/create-blip', {
     method: 'POST',
     body: form,
-    headers: { 'x-forwarded-for': o.ip ?? '1.2.3.4' },
+    headers: o.headers ?? { 'x-forwarded-for': o.ip ?? '1.2.3.4' },
   });
 }
 const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
@@ -85,6 +91,7 @@ beforeEach(async () => {
   await sql`truncate blips, rate_limits cascade`;
   uploads = new Map();
   notified = [];
+  seenIps = [];
   turnstileOk = true;
   nowMs = Date.parse('2026-11-28T10:30:00Z');
 });
@@ -249,5 +256,166 @@ describe('create-blip', () => {
     expect((await handleCreateBlip(req(), d)).status).toBe(200);
     d.notify = () => Promise.reject(new Error('boom'));
     expect((await handleCreateBlip(req({ lat: 40 }), d)).status).toBe(200);
+  });
+});
+
+const enc = (t: string) => new TextEncoder().encode(t);
+const u8 = (...parts: (number[] | Uint8Array)[]) => new Uint8Array(parts.flatMap((p) => Array.from(p)));
+const seg = (marker: number, payload: Uint8Array) =>
+  u8([0xff, marker, (payload.length + 2) >> 8, (payload.length + 2) & 0xff], payload);
+
+describe('client ip handling', () => {
+  it('ignores a spoofed x-forwarded-for entry and uses the platform header', async () => {
+    for (let i = 0; i < RATE_LIMIT_MAX; i++) {
+      const res = await handleCreateBlip(
+        req({ lat: 10 + i, headers: { 'cf-connecting-ip': '5.5.5.5', 'x-forwarded-for': `10.0.0.${i}, 8.8.8.8` } }),
+        deps(),
+      );
+      expect(res.status).toBe(200);
+    }
+    const res = await handleCreateBlip(
+      req({ lat: 50, headers: { 'cf-connecting-ip': '5.5.5.5', 'x-forwarded-for': '10.9.9.9' } }),
+      deps(),
+    );
+    expect(res.status).toBe(429);
+    expect(new Set(seenIps)).toEqual(new Set(['5.5.5.5']));
+  });
+
+  it('without cf-connecting-ip uses the last x-forwarded-for entry, not the first', async () => {
+    await handleCreateBlip(req({ headers: { 'x-forwarded-for': '6.6.6.6, 7.7.7.7' } }), deps());
+    expect(seenIps).toEqual(['7.7.7.7']);
+  });
+});
+
+describe('jpeg stripping', () => {
+  const soi = [0xff, 0xd8];
+  const jfif = seg(0xe0, enc('JFIF\u0000\u0001\u0001'));
+  const sos = seg(0xda, u8([0, 0]));
+  const scan = u8([1, 2, 0xff, 0x00, 3, 0xff, 0xd0, 4]);
+  const eoi = [0xff, 0xd9];
+
+  it('drops everything after EOI (MPF / gain-map images)', () => {
+    const trailer = u8(soi, seg(0xe1, enc('Exif\u0000\u0000GPSsecret')), eoi);
+    const out = stripJpeg(u8(soi, jfif, sos, scan, eoi, trailer));
+    expect(contains(out, 'GPS')).toBe(false);
+    expect(Array.from(out)).toEqual(Array.from(u8(soi, jfif, sos, scan, eoi)));
+  });
+
+  it('drops APPn and COM segments that appear between scans', () => {
+    const out = stripJpeg(
+      u8(soi, jfif, sos, scan, seg(0xe1, enc('XMPGPSx')), seg(0xfe, enc('comment-secret')), sos, scan, eoi),
+    );
+    expect(contains(out, 'GPS')).toBe(false);
+    expect(contains(out, 'secret')).toBe(false);
+    expect(Array.from(out)).toEqual(Array.from(u8(soi, jfif, sos, scan, sos, scan, eoi)));
+  });
+
+  it('rejects a truncated JPEG with no EOI', () => {
+    expect(() => stripJpeg(u8(soi, jfif, sos, scan))).toThrow(InvalidImageError);
+  });
+
+  it('rejects malformed JPEGs', () => {
+    expect(() => stripJpeg(u8(soi, [0xff, 0xe1, 0xff, 0xff, 1, 2]))).toThrow(InvalidImageError);
+    expect(() => stripJpeg(u8(soi, [0x00, 0x01]))).toThrow(InvalidImageError);
+    expect(() => stripJpeg(u8([0xff, 0xd8, 0xff]))).toThrow(InvalidImageError);
+  });
+
+  it('handler rejects a truncated JPEG with 415', async () => {
+    const bad = u8(soi, jfif, sos, scan);
+    expect((await handleCreateBlip(req({ files: { animal1: bad } }), deps())).status).toBe(415);
+  });
+});
+
+describe('png stripping', () => {
+  const chunk = (type: string, data: number[] = []) =>
+    u8([0, 0, 0, data.length], enc(type), data, [0, 0, 0, 0]);
+  const ihdr = chunk('IHDR', [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+  const idat = chunk('IDAT', [1, 2, 3]);
+  const iend = chunk('IEND');
+
+  it('removes eXIf, tEXt, iTXt, zTXt and tIME and drops data after IEND', () => {
+    const input = u8(
+      PNG_SIG,
+      ihdr,
+      chunk('eXIf', Array.from(enc('GPSexif'))),
+      chunk('tEXt', Array.from(enc('Comment\u0000GPStext'))),
+      chunk('iTXt', Array.from(enc('XML:com.adobe.xmp\u0000GPSxmp'))),
+      chunk('zTXt', Array.from(enc('k\u0000\u0000GPSz'))),
+      chunk('tIME', [7, 234, 11, 28, 10, 30, 0]),
+      idat,
+      iend,
+      enc('trailing-GPS-secret'),
+    );
+    const out = stripPng(input);
+    for (const t of ['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME', 'GPS', 'secret']) {
+      expect(contains(out, t)).toBe(false);
+    }
+    expect(Array.from(out)).toEqual(Array.from(u8(PNG_SIG, ihdr, idat, iend)));
+  });
+
+  it('rejects a PNG with no IEND', () => {
+    expect(() => stripPng(u8(PNG_SIG, ihdr, idat))).toThrow(InvalidImageError);
+  });
+
+  it('handler stores a cleaned PNG and returns 415 for one without IEND', async () => {
+    const dirty = u8(PNG_SIG, ihdr, chunk('eXIf', Array.from(enc('GPSexif'))), idat, iend, enc('GPS'));
+    const ok = await json(await handleCreateBlip(req({ files: { animal1: dirty } }), deps()));
+    const stored = uploads.get(`${ok.blipId}/animal1`)!;
+    expect(stored.contentType).toBe('image/png');
+    expect(contains(stored.bytes, 'GPS')).toBe(false);
+    const res = await handleCreateBlip(req({ lat: 40, files: { animal1: u8(PNG_SIG, ihdr, idat) } }), deps());
+    expect(res.status).toBe(415);
+  });
+});
+
+describe('concurrency', () => {
+  it('concurrent new reports at the same spot with different keys produce one blip', async () => {
+    const results = await Promise.all(
+      [1, 2, 3].map((i) => handleCreateBlip(req({ ip: `2.2.2.${i}` }), deps())),
+    );
+    const bodies = await Promise.all(results.map(json));
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+    const [{ n }] = await sql`select count(*)::int as n from blips`;
+    expect(n).toBe(1);
+    expect(bodies.filter((b) => b.merged === false)).toHaveLength(1);
+    expect(notified).toHaveLength(1);
+    const [row] = await sql`select report_count from blips`;
+    expect(row.report_count).toBe(3);
+  });
+
+  it('concurrent submissions of the same idempotencyKey create one blip', async () => {
+    const k = key();
+    const results = await Promise.all(
+      [1, 2, 3].map((i) => handleCreateBlip(req({ idempotencyKey: k, ip: `3.3.3.${i}` }), deps())),
+    );
+    const bodies = await Promise.all(results.map(json));
+    expect(new Set(bodies.map((b) => b.blipId)).size).toBe(1);
+    const [{ n }] = await sql`select count(*)::int as n from blips`;
+    expect(n).toBe(1);
+    const [{ p }] = await sql`select count(*)::int as p from blip_photos`;
+    expect(p).toBe(1);
+  });
+});
+
+describe('cors', () => {
+  it('answers OPTIONS preflight with CORS headers', async () => {
+    const res = await handleCreateBlip(new Request('http://localhost/create-blip', { method: 'OPTIONS' }), deps());
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
+    expect(res.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(res.headers.get('access-control-allow-headers')).toContain('content-type');
+  });
+
+  it('adds CORS headers to success, error and 405 responses using the configured origin', async () => {
+    const d = { ...deps(), allowedOrigin: 'https://innocentsoulz.example' };
+    const ok = await handleCreateBlip(req(), d);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://innocentsoulz.example');
+    const bad = await handleCreateBlip(req({ payload: '{x' }), d);
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get('access-control-allow-origin')).toBe('https://innocentsoulz.example');
+    const get = await handleCreateBlip(new Request('http://localhost/create-blip'), d);
+    expect(get.status).toBe(405);
+    expect(get.headers.get('access-control-allow-origin')).toBe('https://innocentsoulz.example');
   });
 });
