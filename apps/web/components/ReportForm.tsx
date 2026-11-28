@@ -174,7 +174,7 @@ export function ReportForm() {
 
   const submit = async () => {
     if (sendingRef.current || !location || !token) return;
-    if (!canSubmit({ camera, gps, hasLocation: true, hasToken: true, sending: false })) return;
+    if (!canSubmit({ camera, gps, hasLocation: true, hasToken: true, sending: sendingRef.current })) return;
     const draft = {
       ...location,
       animalType,

@@ -1,3 +1,25 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = { transpilePackages: ['shared'] };
-export default nextConfig;
+import { PHASE_PRODUCTION_BUILD } from 'next/constants.js';
+
+// NEXT_PUBLIC_* values are inlined into the client bundle at build time, so a production
+// build without them would ship a broken (or, for Turnstile, fail-closed) app. Fail early and clearly.
+const REQUIRED_AT_BUILD = [
+  'NEXT_PUBLIC_TURNSTILE_SITEKEY',
+  'NEXT_PUBLIC_FUNCTIONS_URL',
+  'NEXT_PUBLIC_SUPABASE_URL',
+  'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+];
+
+/** @type {(phase: string) => import('next').NextConfig} */
+export default function nextConfig(phase) {
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    const missing = REQUIRED_AT_BUILD.filter((name) => !process.env[name]);
+    if (missing.length > 0) {
+      console.error(
+        `\nBuild aborted: missing required environment variables:\n${missing.map((m) => `  - ${m}`).join('\n')}\n` +
+          'NEXT_PUBLIC_* values are inlined at build time. Set them (see apps/web/.env.example) and run the build again.\n',
+      );
+      process.exit(1);
+    }
+  }
+  return { transpilePackages: ['shared'] };
+}

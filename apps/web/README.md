@@ -10,6 +10,13 @@ published always-pass Turnstile TEST keys; real keys go in `NEXT_PUBLIC_TURNSTIL
 
 The reporter flow needs camera and GPS, which browsers only allow on HTTPS (`http://localhost` counts as secure).
 
+## Production build
+
+`pnpm --filter web build` REQUIRES `NEXT_PUBLIC_TURNSTILE_SITEKEY`, `NEXT_PUBLIC_FUNCTIONS_URL`,
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to be set at build time, because NEXT_PUBLIC_* values are
+inlined into the bundle. The build aborts up front, listing whatever is missing (`next.config.mjs`). Production never
+falls back to the Turnstile test key (fail closed). `next dev` and the e2e suite use the test key by default.
+
 ## Unit tests
 
     pnpm --filter web test
