@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 import { createBlipInputSchema, DEFAULT_DUPLICATE_RADIUS_M } from 'shared';
+import { clientIp, sha256, withinRateLimit } from '../_shared/http.ts';
 import { InvalidImageError, stripMetadata } from './photos.ts';
 
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -30,23 +31,9 @@ const corsHeaders = (origin: string) => ({
   vary: 'origin',
 });
 
-const hex = (buf: ArrayBuffer) =>
-  Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
-export const sha256 = async (text: string) =>
-  hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-
 function newTrackingToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-// The first x-forwarded-for entry is client-controlled, so it is never used.
-// Prefer the platform header; otherwise take the entry appended by the nearest proxy.
-export function clientIp(request: Request): string {
-  const platform = request.headers.get('cf-connecting-ip')?.trim();
-  if (platform) return platform;
-  const hops = request.headers.get('x-forwarded-for')?.split(',').map((h) => h.trim()).filter(Boolean);
-  return hops?.[hops.length - 1] || 'unknown';
 }
 
 interface Photo {
@@ -67,16 +54,17 @@ export async function handleCreateBlip(request: Request, deps: Deps): Promise<Re
     const ip = clientIp(request);
 
     // Rate limit (fixed hourly window). Counted before any other work.
-    const windowStart = new Date(
-      Math.floor(deps.now().getTime() / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS,
-    );
-    const ipHash = await sha256(`${deps.ipSalt}:${ip}`);
-    const [{ count }] = await deps.sql<{ count: number }[]>`
-      insert into rate_limits (ip_hash, window_start, count)
-      values (${ipHash}, ${windowStart.toISOString()}::timestamptz, 1)
-      on conflict (ip_hash, window_start) do update set count = rate_limits.count + 1
-      returning count`;
-    if (count > RATE_LIMIT_MAX) return reply(429, { error: 'too many requests' });
+    if (
+      !(await withinRateLimit(deps.sql, {
+        salt: deps.ipSalt,
+        key: ip,
+        windowMs: RATE_LIMIT_WINDOW_MS,
+        max: RATE_LIMIT_MAX,
+        now: deps.now(),
+      }))
+    ) {
+      return reply(429, { error: 'too many requests' });
+    }
 
     // Parse and validate the multipart body.
     let form: FormData;

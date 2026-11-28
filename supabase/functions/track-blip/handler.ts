@@ -1,5 +1,5 @@
 import type { Sql } from 'postgres';
-import { clientIp, sha256 } from '../create-blip/handler.ts';
+import { clientIp, sha256, withinRateLimit } from '../_shared/http.ts';
 
 export const TRACK_RATE_LIMIT_MAX = 60;
 export const TRACK_RATE_LIMIT_WINDOW_MS = 60 * 1000;
@@ -42,16 +42,14 @@ export async function handleTrackBlip(request: Request, deps: Deps): Promise<Res
   if (request.method !== 'GET') return reply(405, { error: 'method not allowed' });
   try {
     // Per-IP fixed-window rate limit, sharing create-blip's table under a distinct key.
-    const windowStart = new Date(
-      Math.floor(deps.now().getTime() / TRACK_RATE_LIMIT_WINDOW_MS) * TRACK_RATE_LIMIT_WINDOW_MS,
-    );
-    const ipHash = await sha256(`${deps.ipSalt}:track:${clientIp(request)}`);
-    const [{ count }] = await deps.sql<{ count: number }[]>`
-      insert into rate_limits (ip_hash, window_start, count)
-      values (${ipHash}, ${windowStart.toISOString()}::timestamptz, 1)
-      on conflict (ip_hash, window_start) do update set count = rate_limits.count + 1
-      returning count`;
-    if (count > TRACK_RATE_LIMIT_MAX) return reply(429, { error: 'too many requests' });
+    const within = await withinRateLimit(deps.sql, {
+      salt: deps.ipSalt,
+      key: `track:${clientIp(request)}`,
+      windowMs: TRACK_RATE_LIMIT_WINDOW_MS,
+      max: TRACK_RATE_LIMIT_MAX,
+      now: deps.now(),
+    });
+    if (!within) return reply(429, { error: 'too many requests' });
 
     const token = new URL(request.url).searchParams.get('token');
     if (!token) return reply(404, { error: 'not found' });

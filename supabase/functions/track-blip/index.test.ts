@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
-import { sha256 } from '../create-blip/handler.ts';
+import { sha256 } from '../_shared/http.ts';
 import { handleTrackBlip, TRACK_RATE_LIMIT_MAX, type Deps } from './handler.ts';
 
 const sql = postgres('postgresql://postgres:postgres@127.0.0.1:55322/postgres', { onnotice: () => {} });
