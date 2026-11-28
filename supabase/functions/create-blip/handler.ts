@@ -32,7 +32,7 @@ const corsHeaders = (origin: string) => ({
 
 const hex = (buf: ArrayBuffer) =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
-const sha256 = async (text: string) =>
+export const sha256 = async (text: string) =>
   hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 
 function newTrackingToken(): string {
@@ -42,7 +42,7 @@ function newTrackingToken(): string {
 
 // The first x-forwarded-for entry is client-controlled, so it is never used.
 // Prefer the platform header; otherwise take the entry appended by the nearest proxy.
-function clientIp(request: Request): string {
+export function clientIp(request: Request): string {
   const platform = request.headers.get('cf-connecting-ip')?.trim();
   if (platform) return platform;
   const hops = request.headers.get('x-forwarded-for')?.split(',').map((h) => h.trim()).filter(Boolean);
