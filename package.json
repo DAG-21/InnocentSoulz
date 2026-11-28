@@ -3,6 +3,10 @@
   "private": true,
   "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "functions:vendor": "node supabase/functions/vendor-shared.mjs",
+    "functions:vendor:check": "node supabase/functions/vendor-shared.mjs --check",
+    "functions:serve": "pnpm functions:vendor && npx --yes supabase functions serve --no-verify-jwt --env-file supabase/functions/.env.local",
+    "functions:deploy": "pnpm functions:vendor && npx --yes supabase functions deploy"
   }
 }

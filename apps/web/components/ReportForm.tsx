@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { NEED_TYPES, type NeedType } from 'shared';
 import { Turnstile } from './Turnstile';
 import { compressToJpeg } from '../lib/image';
+import { canSubmit, type DeviceState } from '../lib/guard';
+import { resolveTurnstileSiteKey } from '../lib/config';
 import { NETWORK_ERROR_MESSAGE, messageForStatus } from '../lib/errors';
 import {
   MAX_DESCRIPTION,
@@ -16,7 +18,6 @@ import {
 } from '../lib/payload';
 
 const FUNCTIONS_URL = process.env.NEXT_PUBLIC_FUNCTIONS_URL ?? '';
-const TURNSTILE_SITEKEY = process.env.NEXT_PUBLIC_TURNSTILE_SITEKEY ?? '1x00000000000000000000AA';
 const ANIMAL_SUGGESTIONS = ['Dog', 'Cat', 'Cow', 'Bird', 'Monkey', 'Goat', 'Horse', 'Donkey', 'Pig', 'Squirrel'];
 const NEED_LABELS: Record<NeedType, string> = {
   injured: 'Injured',
@@ -26,7 +27,6 @@ const NEED_LABELS: Record<NeedType, string> = {
   other: 'Something else',
 };
 
-type DeviceState = 'starting' | 'ready' | 'denied' | 'unavailable';
 interface Photo {
   id: number;
   kind: PhotoKind;
@@ -50,7 +50,8 @@ function Blocker({ title, children, onRetry }: { title: string; children: React.
   );
 }
 
-export function ReportForm({ initialLocation }: { initialLocation?: Location }) {
+export function ReportForm() {
+  const turnstileSiteKey = resolveTurnstileSiteKey(process.env.NEXT_PUBLIC_TURNSTILE_SITEKEY, process.env.NODE_ENV);
   const router = useRouter();
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
@@ -61,13 +62,15 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
   const [cameraAttempt, setCameraAttempt] = useState(0);
 
   // Location
-  const [location, setLocation] = useState<Location | null>(initialLocation ?? null);
-  const [gps, setGps] = useState<DeviceState>(initialLocation ? 'ready' : 'starting');
+  const [location, setLocation] = useState<Location | null>(null);
+  const [gps, setGps] = useState<DeviceState>('starting');
   const [gpsAttempt, setGpsAttempt] = useState(0);
 
   // Form
   const [photos, setPhotos] = useState<Photo[]>([]);
   const photoId = useRef(0);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
   const [animalType, setAnimalType] = useState('');
   const [need, setNeed] = useState<NeedType>('injured');
   const [description, setDescription] = useState('');
@@ -82,6 +85,19 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
   const sendingRef = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string | null>(null);
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+
+  /** After a successful send nothing needs the camera or the photos any more: turn the camera off and free them. */
+  const releaseMedia = () => {
+    stopCamera();
+    photosRef.current.forEach((p) => URL.revokeObjectURL(p.url));
+    setPhotos([]);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -105,17 +121,16 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
       });
     return () => {
       cancelled = true;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+      stopCamera();
     };
-  }, [cameraAttempt]);
+  }, [cameraAttempt, stopCamera]);
 
   useEffect(() => {
     if (!navigator.geolocation) {
       setGps('unavailable');
       return;
     }
-    setGps(initialLocation && gpsAttempt === 0 ? 'ready' : 'starting');
+    setGps('starting');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
@@ -124,12 +139,8 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
       (err) => setGps(err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable'),
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 },
     );
-    // initialLocation only seeds the first render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gpsAttempt]);
 
-  const photosRef = useRef(photos);
-  photosRef.current = photos;
   useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
   const capture = useCallback(
@@ -163,6 +174,7 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
 
   const submit = async () => {
     if (sendingRef.current || !location || !token) return;
+    if (!canSubmit({ camera, gps, hasLocation: true, hasToken: true, sending: false })) return;
     const draft = {
       ...location,
       animalType,
@@ -199,6 +211,7 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
         return;
       }
       const body = (await res.json()) as { trackingToken: string; merged: boolean };
+      releaseMedia();
       if (body.merged) {
         setExisting(body.trackingToken);
         return;
@@ -378,7 +391,7 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
         <p className="hint">
           {gps === 'starting' ? 'Getting your location…' : 'Location found. It will be sent with your report.'}
         </p>
-        <Turnstile siteKey={TURNSTILE_SITEKEY} onToken={setToken} resetCount={resetCount} />
+        <Turnstile siteKey={turnstileSiteKey} onToken={setToken} resetCount={resetCount} />
 
         {sendError && (
           <div role="alert" className="error-box">
@@ -389,7 +402,7 @@ export function ReportForm({ initialLocation }: { initialLocation?: Location }) 
           </div>
         )}
         {!blocked && (
-          <button type="submit" className="btn btn-primary btn-block" disabled={sending || !location || !token}>
+          <button type="submit" className="btn btn-primary btn-block" disabled={!canSubmit({ camera, gps, hasLocation: !!location, hasToken: !!token, sending })}>
             {sending ? 'Sending…' : 'Send report'}
           </button>
         )}

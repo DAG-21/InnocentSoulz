@@ -132,3 +132,45 @@ test('form shows an error and keeps entered data when the network fails, and ret
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
 });
+
+test('the camera is switched off after a merged (already reported) response', async ({ page, context }) => {
+  const type = uniqueType('Hen');
+  await fillReport(page, type);
+  await page.getByRole('button', { name: 'Send report' }).click();
+  await expect(page).toHaveURL(/\/track\/.+/);
+
+  const second = await context.newPage();
+  await second.addInitScript(() => {
+    const w = window as unknown as { __tracks: MediaStreamTrack[] };
+    w.__tracks = [];
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const stream = await original(c);
+      w.__tracks.push(...stream.getTracks());
+      return stream;
+    };
+  });
+  await fillReport(second, type);
+  const states = () =>
+    second.evaluate(() => (window as unknown as { __tracks: MediaStreamTrack[] }).__tracks.map((t) => t.readyState));
+  expect((await states()).filter((s) => s === 'live').length).toBeGreaterThan(0);
+  await second.getByRole('button', { name: 'Send report' }).click();
+  await expect(second.getByRole('status').filter({ hasText: 'already been reported' })).toBeVisible();
+  const after = await states();
+  expect(after.length).toBeGreaterThan(0);
+  expect(after.every((s) => s === 'ended')).toBe(true);
+});
+
+test('when the Turnstile script cannot load, a message and a retry are shown and sending stays disabled until it loads', async ({
+  page,
+}) => {
+  await page.route('**/challenges.cloudflare.com/**', (route) => route.abort('blockedbyclient'));
+  await page.goto('/report');
+  const alert = page.getByRole('alert').filter({ hasText: 'could not load the human check' });
+  await expect(alert).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send report' })).toBeDisabled();
+  await page.unroute('**/challenges.cloudflare.com/**');
+  await alert.getByRole('button', { name: 'Retry verification' }).click();
+  await expect(alert).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Send report' })).toBeEnabled();
+});

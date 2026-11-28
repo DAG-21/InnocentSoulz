@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface TurnstileApi {
   render(
@@ -34,7 +34,10 @@ function loadScript(): Promise<TurnstileApi> {
       document.head.appendChild(script);
     }
     script.addEventListener('load', () => (window.turnstile ? resolve(window.turnstile) : reject(new Error('turnstile'))));
-    script.addEventListener('error', () => reject(new Error('turnstile')));
+    script.addEventListener('error', () => {
+      script?.remove(); // a failed tag can never recover; the next attempt adds a fresh one
+      reject(new Error('turnstile'));
+    });
   });
 }
 
@@ -50,11 +53,14 @@ export function Turnstile({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     loadScript()
       .then((api) => {
         if (cancelled || !host.current) return;
@@ -62,16 +68,23 @@ export function Turnstile({
           sitekey: siteKey,
           callback: (t) => onTokenRef.current(t),
           'expired-callback': () => onTokenRef.current(null),
-          'error-callback': () => onTokenRef.current(null),
+          'error-callback': () => {
+            onTokenRef.current(null);
+            setFailed(true);
+          },
         });
       })
-      .catch(() => onTokenRef.current(null));
+      .catch(() => {
+        if (cancelled) return;
+        onTokenRef.current(null);
+        setFailed(true);
+      });
     return () => {
       cancelled = true;
       if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
       widgetId.current = null;
     };
-  }, [siteKey]);
+  }, [siteKey, attempt]);
 
   useEffect(() => {
     if (resetCount > 0 && widgetId.current && window.turnstile) {
@@ -80,5 +93,20 @@ export function Turnstile({
     }
   }, [resetCount]);
 
-  return <div ref={host} aria-label="Human verification" />;
+  return (
+    <div role="group" aria-label="Human verification">
+      <div ref={host} />
+      {failed && (
+        <div role="alert" className="error-box">
+          <p>
+            We could not load the human check, so reports cannot be sent yet. Check your connection, and if you use an
+            ad blocker, allow challenges.cloudflare.com for this site.
+          </p>
+          <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>
+            Retry verification
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

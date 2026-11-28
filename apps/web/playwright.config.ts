@@ -21,17 +21,26 @@ export default defineConfig({
     },
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
-  webServer: {
-    command: `pnpm exec next dev -p ${PORT}`,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-    env: {
-      NEXT_PUBLIC_FUNCTIONS_URL: 'http://127.0.0.1:55321/functions/v1',
-      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55321',
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: LOCAL_ANON_KEY,
-      NEXT_PUBLIC_TURNSTILE_SITEKEY: '1x00000000000000000000AA',
-      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+  webServer: [
+    {
+      // Edge functions in the real Deno runtime; vendors packages/shared first. Needs `supabase start` running.
+      command: 'pnpm --dir ../.. functions:serve',
+      wait: { stdout: /Using supabase-edge-runtime/ },
+      reuseExistingServer: false,
+      timeout: 180_000,
     },
-  },
+    {
+      command: `pnpm exec next dev -p ${PORT}`,
+      url: `http://localhost:${PORT}`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        NEXT_PUBLIC_FUNCTIONS_URL: 'http://127.0.0.1:55321/functions/v1',
+        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55321',
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: LOCAL_ANON_KEY,
+        NEXT_PUBLIC_TURNSTILE_SITEKEY: '1x00000000000000000000AA',
+        TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+      },
+    },
+  ],
 });

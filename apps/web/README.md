@@ -18,25 +18,25 @@ The reporter flow needs camera and GPS, which browsers only allow on HTTPS (`htt
 
 Prerequisites: Docker running, `pnpm install`, and `pnpm --filter web exec playwright install chromium` once.
 
-Run these from the repository root, each in its own terminal (or in the background):
+Run from the repository root:
 
-    # 1. Local Supabase (Postgres, storage, API on ports 55xxx)
+    # 1. Local Supabase (Postgres, storage, API on ports 55xxx). Leave it running.
     npx --yes supabase start
 
-    # 2. Copy shared sources into supabase/functions/_vendor (the edge runtime only mounts that folder)
-    node supabase/functions/vendor-shared.mjs
-
-    # 3. Env file for the functions (copy once; it is git-ignored)
+    # 2. Env file for the functions (copy once; it is git-ignored)
     cp supabase/functions/.env.example supabase/functions/.env.local
 
-    # 4. Edge functions in the Deno edge runtime
-    npx --yes supabase functions serve --no-verify-jwt --env-file supabase/functions/.env.local
-
-    # 5. Tests. Playwright starts `next dev` on port 3417 itself.
+    # 3. Tests. Playwright starts the edge functions (pnpm functions:serve, which first copies
+    #    packages/shared into supabase/functions/_vendor) and `next dev` on port 3417 itself.
     pnpm --filter web e2e
+
+Do not start `functions:serve` yourself while running the e2e suite (the port would clash). To serve the functions
+on their own: `pnpm functions:serve`. To deploy: `pnpm functions:deploy`. Both vendor first. CI can call
+`pnpm functions:vendor` (copy) or `pnpm functions:vendor:check` (exits 1 with an instruction if
+`supabase/functions/_vendor` is missing or differs from packages/shared).
 
 `ALLOWED_ORIGIN` in the functions env file must be `http://localhost:3417`. The suite clears the `rate_limits`
 table before each run (create-blip allows 10 requests per hour per IP). The tests need internet access, because the
 Turnstile widget and the edge function's siteverify call talk to Cloudflare.
 
-Stop everything afterwards: Ctrl+C the functions server, then `npx --yes supabase stop`.
+Stop afterwards with `npx --yes supabase stop`.
