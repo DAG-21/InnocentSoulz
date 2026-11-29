@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '../../../../lib/admin/auth';
-import { formatCoords } from '../../../../lib/admin/format';
+import { formatCoords, noticeFor } from '../../../../lib/admin/format';
 import { deleteResource } from '../../actions';
 import ImportForm from './ImportForm';
 
@@ -16,13 +16,23 @@ interface ResourceRow {
   lng: number | null;
 }
 
-export default async function AdminDirectoryPage() {
+export default async function AdminDirectoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { supabase } = await requireAdmin();
+  const notice = noticeFor((await searchParams).notice);
   const { data, error } = await supabase.rpc('admin_list_resources', { p_limit: 500 });
   const resources = (data ?? []) as ResourceRow[];
   return (
     <>
       <h1>Directory</h1>
+      {notice ? (
+        <p role="status" className={`notice notice-${notice.tone}`}>
+          {notice.text}
+        </p>
+      ) : null}
       <h2>Import from CSV</h2>
       <ImportForm />
 

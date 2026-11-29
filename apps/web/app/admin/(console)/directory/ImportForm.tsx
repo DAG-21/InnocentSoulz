@@ -34,6 +34,18 @@ export default function ImportForm() {
               Imported {state.imported} of {state.totalRows} rows. Skipped {state.duplicates} duplicate(s) and{' '}
               {state.errors?.length ?? 0} invalid row(s).
             </p>
+            {state.warnings && state.warnings.length > 0 ? (
+              <>
+                <p>Imported with a warning:</p>
+                <ul>
+                  {state.warnings.slice(0, 100).map((w) => (
+                    <li key={w.line}>
+                      Line {w.line}: {w.message}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
             {state.errors && state.errors.length > 0 ? (
               <>
                 <p>Rows not imported:</p>

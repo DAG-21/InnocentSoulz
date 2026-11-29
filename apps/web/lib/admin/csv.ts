@@ -88,6 +88,8 @@ export interface RowError {
 export interface ResourceCsvResult {
   rows: ResourceRow[];
   errors: RowError[];
+  /** Rows that are imported, but with something dropped (an unusable phone number). */
+  warnings: RowError[];
   /** Rows skipped because an earlier row in the file has the same name, lat and lng. */
   duplicates: number;
   fatal?: string;
@@ -98,7 +100,7 @@ const NUMBER = /^-?\d{1,3}(\.\d{1,12})?$/;
 
 /** Validates a directory CSV (columns type,name,phone,address,lat,lng; phone and address optional). Pure. */
 export function validateResourceCsv(text: string): ResourceCsvResult {
-  const result: ResourceCsvResult = { rows: [], errors: [], duplicates: 0 };
+  const result: ResourceCsvResult = { rows: [], errors: [], warnings: [], duplicates: 0 };
   if (text.length > MAX_CSV_BYTES) {
     return { ...result, fatal: `File is too large (limit ${MAX_CSV_BYTES / 1024} KB).` };
   }
@@ -143,7 +145,11 @@ export function validateResourceCsv(text: string): ResourceCsvResult {
         continue;
       }
       seen.add(key);
-      result.rows.push({ type, name, phone: sanitizePhone(get('phone')), address: get('address') || null, lat, lng });
+      const phone = sanitizePhone(get('phone'));
+      if (phone === null && get('phone') !== '') {
+        result.warnings.push({ line: rec.line, message: 'Phone number is not usable and was left empty; the row was still imported.' });
+      }
+      result.rows.push({ type, name, phone, address: get('address') || null, lat, lng });
     }
   }
   return result;

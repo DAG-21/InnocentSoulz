@@ -106,6 +106,7 @@ export interface ImportState {
   imported?: number;
   duplicates?: number;
   errors?: RowError[];
+  warnings?: RowError[];
   totalRows?: number;
 }
 
@@ -128,7 +129,7 @@ export async function importResources(_prev: ImportState, formData: FormData): P
     duplicates += (data as { duplicates: number }).duplicates;
   }
   revalidatePath('/admin/directory');
-  return { ok: true, imported, duplicates, errors: checked.errors, totalRows };
+  return { ok: true, imported, duplicates, errors: checked.errors, warnings: checked.warnings, totalRows };
 }
 
 export async function deleteResource(formData: FormData): Promise<void> {
@@ -136,6 +137,7 @@ export async function deleteResource(formData: FormData): Promise<void> {
   if (!admin) redirect('/admin/login');
   const id = idFrom(formData, 'resourceId');
   if (!id) return;
-  await admin.supabase.from('resources').delete().eq('id', id);
+  const { error } = await admin.supabase.from('resources').delete().eq('id', id);
+  if (error) redirect('/admin/directory?notice=error');
   revalidatePath('/admin/directory');
 }

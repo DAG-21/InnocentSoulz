@@ -82,6 +82,13 @@ describe('validateResourceCsv', () => {
     expect(r.errors[2]!.message).toMatch(/lat/i);
     expect(r.errors[3]!.message).toMatch(/lng/i);
   });
+  it('warns when an unusable phone is dropped but still imports the row', () => {
+    const r = validateResourceCsv(`${HEADER}
+clinic,A,call me,,1,2
+clinic,B,,,1,3`);
+    expect(r.rows.map((x) => x.phone)).toEqual([null, null]);
+    expect(r.warnings).toEqual([{ line: 2, message: expect.stringMatching(/phone/i) }]);
+  });
   it('skips duplicate rows inside the file (same name, lat, lng)', () => {
     const r = validateResourceCsv(`${HEADER}\nclinic,A,,,1,2\nngo,A,,,1,2\nclinic,A,,,1,3`);
     expect(r.rows).toHaveLength(2);

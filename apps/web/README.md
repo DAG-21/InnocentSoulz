@@ -102,3 +102,14 @@ run in the SQL editor:
 **CSV import** (`/admin/directory`): header `type,name,phone,address,lat,lng`, at most 1000 rows and 256 KB. Invalid
 rows are reported with line numbers and skipped, valid rows are imported, rows with the same name and coordinates are
 skipped. Cells are stored as plain text and never evaluated; they are not re-exported.
+
+**Known limits (accepted for v1, revisit for production).**
+- No app-level login throttling beyond Supabase Auth's own rate limits. In production enable CAPTCHA for Auth or tighten
+  the Auth rate-limit configuration.
+- A revoked admin's already-issued JWT can still pass RLS for up to about 1 hour (app pages re-check on every request).
+  Use a short JWT expiry in production.
+- The blip-removal confirmation is a separate confirm step in the page, not a server-enforced two-phase commit
+  (admin-only action, accepted).
+- Admin lists are capped (blips 200, helpers and resources 500) without pagination.
+- Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `NODE_ENV=production` (`lib/admin/cookies.ts`);
+  every `/admin` response carries no-store, noindex and frame-ancestors none headers (set in the middleware).

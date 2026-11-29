@@ -1,6 +1,7 @@
 import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { authCookieOptions } from './cookies';
 
 /** Supabase client bound to the visitor's own session cookies (anon key; RLS decides what is allowed). */
 export async function createSupabaseServer() {
@@ -10,7 +11,7 @@ export async function createSupabaseServer() {
       getAll: () => store.getAll(),
       setAll(list) {
         try {
-          for (const { name, value, options } of list) store.set(name, value, options);
+          for (const { name, value, options } of list) store.set(name, value, authCookieOptions(options, process.env.NODE_ENV));
         } catch {
           // Called from a Server Component: cookies are read-only there; the middleware refreshes the session.
         }

@@ -86,6 +86,13 @@ async function seedBlip(animalType: string, photos = 0) {
   return { id, paths };
 }
 
+function expectAdminHeaders(h: Record<string, string>) {
+  expect(h['x-frame-options']).toBe('DENY');
+  expect(h['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(h['x-robots-tag']).toContain('noindex');
+  expect(h['cache-control']).toContain('no-store');
+}
+
 const photoUrl = (path: string) => `${SUPABASE_URL}/storage/v1/object/public/blip-photos/${path}`;
 
 test.beforeAll(() => {
@@ -131,6 +138,57 @@ test('admin pages are private: noindex, no-store, not frameable', async ({ page 
   expect(res!.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(res!.headers()['x-robots-tag']).toContain('noindex');
   expect(res!.headers()['cache-control']).toContain('no-store');
+});
+
+test('every /admin response carries the privacy headers: redirects, 404 and server action redirects', async ({ page }) => {
+  // Anonymous redirect (not followed).
+  const anon = await pwRequest.newContext({ baseURL: APP_URL });
+  const r1 = await anon.get('/admin', { maxRedirects: 0 });
+  expect(r1.status()).toBeGreaterThanOrEqual(300);
+  expect(r1.status()).toBeLessThan(400);
+  expectAdminHeaders(r1.headers());
+  await anon.dispose();
+  // Non-admin redirect.
+  await createPlainUser(`e2e-hdr-${RUN}@example.com`, PASSWORD);
+  const cookies = await sessionCookies(`e2e-hdr-${RUN}@example.com`, PASSWORD);
+  const user = await pwRequest.newContext({
+    baseURL: APP_URL,
+    extraHTTPHeaders: { cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; ') },
+  });
+  const r2 = await user.get('/admin/settings', { maxRedirects: 0 });
+  expect(r2.status()).toBeGreaterThanOrEqual(300);
+  expect(r2.status()).toBeLessThan(400);
+  expectAdminHeaders(r2.headers());
+  await user.dispose();
+  // Not-found page under /admin (as an admin, since visitors are redirected first).
+  await loginAsAdmin(page);
+  const r3 = await page.goto('/admin/does-not-exist');
+  expect(r3!.status()).toBe(404);
+  expectAdminHeaders(r3!.headers());
+});
+
+test('admin session cookies are HttpOnly and invisible to page scripts', async ({ page, context }) => {
+  const setCookies: string[] = [];
+  page.on('response', async (res) => {
+    if (res.request().method() === 'POST' && res.url().endsWith('/admin/login')) {
+      setCookies.push(...(await res.headersArray()).filter((h) => h.name.toLowerCase() === 'set-cookie').map((h) => h.value));
+    }
+  });
+  await loginAsAdmin(page);
+  const auth = setCookies.filter((c) => c.startsWith('sb-'));
+  expect(auth.length).toBeGreaterThan(0);
+  for (const c of auth) {
+    expect(c).toMatch(/HttpOnly/i);
+    expect(c).toMatch(/SameSite=Lax/i);
+    expect(c).not.toMatch(/;s*Secure/i); // Secure is production-only (unit tested in lib/admin/cookies.test.ts)
+  }
+  const jar = (await context.cookies()).filter((c) => c.name.startsWith('sb-'));
+  expect(jar.length).toBeGreaterThan(0);
+  expect(jar.every((c) => c.httpOnly)).toBe(true);
+  expect(await page.evaluate(() => document.cookie)).not.toContain('sb-');
+  // The public app still works without any session.
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'InnocentSoulz' })).toBeVisible();
 });
 
 test('admin changes the alert radius setting and matching uses the new value', async ({ page }) => {
@@ -259,6 +317,7 @@ test('a server action called by a non-admin session is refused', async ({ page }
   await createPlainUser(`e2e-action-${RUN}@example.com`, PASSWORD);
   const nonAdmin = await replay(await sessionCookies(`e2e-action-${RUN}@example.com`, PASSWORD));
   expect(nonAdmin.headers.location ?? '').toContain('/admin/login');
+  expectAdminHeaders(nonAdmin.headers);
   expect(await state()).toBe(false);
   const anon = await replay([]);
   expect(anon.headers.location ?? '').toContain('/admin/login');
