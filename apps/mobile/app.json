@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "InnocentSoulz Helper",
+    "slug": "innocentsoulz-helper",
+    "scheme": "innocentsoulz",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": { "bundleIdentifier": "org.innocentsoulz.helper", "supportsTablet": false },
+    "android": { "package": "org.innocentsoulz.helper" },
+    "extra": {
+      "eas": { "projectId": "REPLACE_WITH_REAL_EAS_PROJECT_ID" }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-notifications",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "InnocentSoulz uses your location once, to set the base point that animal alerts are matched against."
+        }
+      ]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

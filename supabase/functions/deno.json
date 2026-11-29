@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "shared": "./_vendor/shared/index.ts",
+    "zod": "npm:zod@3.23.8",
+    "postgres": "npm:postgres@3.4.4"
+  }
+}

@@ -1,0 +1,3 @@
+export const DEFAULT_ALERT_RADIUS_M = 3000;
+export const DEFAULT_DUPLICATE_RADIUS_M = 50;
+export const STALE_AFTER_HOURS = 48;

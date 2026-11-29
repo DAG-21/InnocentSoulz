@@ -4,3 +4,4 @@ node_modules/
 .next/
 .expo/
 dist/
+!.env.example

@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - apps/*
+  - supabase/functions
+allowBuilds:
+  esbuild: true
+  '@parcel/watcher': false
