@@ -113,3 +113,12 @@ skipped. Cells are stored as plain text and never evaluated; they are not re-exp
 - Admin lists are capped (blips 200, helpers and resources 500) without pagination.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `NODE_ENV=production` (`lib/admin/cookies.ts`);
   every `/admin` response carries no-store, noindex and frame-ancestors none headers (set in the middleware).
+
+## Analytics privacy
+
+`/admin/analytics` is admin-only (the `analytics_*` functions check `is_admin()`). Helper locations are shown only as
+0.1-degree grid cells (about 11 km), never as exact points, and no phone numbers or token hashes appear. Cells with a
+single helper are shown to admins (accepted risk for an admin-only page). If area data is ever exposed beyond admins,
+add a k>=3 minimum-count floor first.
+
+E2E and other destructive test helpers refuse to connect to a non-loopback database (`lib/loopback.ts`).

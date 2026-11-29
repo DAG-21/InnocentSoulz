@@ -14,6 +14,7 @@ interface ResponseRow {
   blips: number;
   responded: number;
   attended: number;
+  attended_timed: number;
   median_first_response_minutes: number | null;
   median_attended_minutes: number | null;
 }
@@ -115,7 +116,7 @@ export default async function AdminAnalyticsPage({
       <section aria-labelledby="a-per-day">
         <h2 id="a-per-day">Blips per day</h2>
         {failed(perDay)}
-        {sum(perDayRows) === 0 ? (
+        {perDay.error ? null : sum(perDayRows) === 0 ? (
           <p className="empty">No blips were reported in the last {days} days.</p>
         ) : (
           <>
@@ -130,7 +131,11 @@ export default async function AdminAnalyticsPage({
       <section aria-labelledby="a-response">
         <h2 id="a-response">Response time (medians)</h2>
         {failed(response)}
-        {!resp || resp.blips === 0 ? (
+        <p className="hint">
+          Blips created in the window. Attended means status attended; the attended median only uses attended blips with a
+          recorded attended time, and negative durations (data errors) are left out.
+        </p>
+        {response.error ? null : !resp || resp.blips === 0 ? (
           <p className="empty">No blips in the last {days} days, so there is no response time yet.</p>
         ) : (
           <div className="table-wrap">
@@ -152,7 +157,7 @@ export default async function AdminAnalyticsPage({
                 <tr>
                   <th scope="row">Creation to attended</th>
                   <td>{formatMinutes(resp.median_attended_minutes)}</td>
-                  <td>{resp.attended}</td>
+                  <td>{resp.attended_timed}</td>
                 </tr>
               </tbody>
             </table>
@@ -163,7 +168,7 @@ export default async function AdminAnalyticsPage({
       <section aria-labelledby="a-rate">
         <h2 id="a-rate">Attended rate</h2>
         {failed(rate)}
-        {!rateRow || rateRow.total === 0 ? (
+        {rate.error ? null : !rateRow || rateRow.total === 0 ? (
           <p className="empty">No blips in the last {days} days, so there is no attended rate yet.</p>
         ) : (
           <>
@@ -187,7 +192,7 @@ export default async function AdminAnalyticsPage({
       <section aria-labelledby="a-nohelper">
         <h2 id="a-nohelper">Blips with no helper in range</h2>
         {failed(noHelper)}
-        {noHelperTotal === 0 ? (
+        {noHelper.error ? null : noHelperTotal === 0 ? (
           <p className="empty">No blip raised a no-helper alert in the last {days} days.</p>
         ) : (
           <>
@@ -202,7 +207,7 @@ export default async function AdminAnalyticsPage({
       <section aria-labelledby="a-helpers">
         <h2 id="a-helpers">Helpers by type and area</h2>
         {failed(helpers)}
-        {helperRows.length === 0 ? (
+        {helpers.error ? null : helperRows.length === 0 ? (
           <p className="empty">No helpers have signed up yet.</p>
         ) : (
           <div className="table-wrap">

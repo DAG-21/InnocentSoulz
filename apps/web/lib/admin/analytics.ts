@@ -20,11 +20,11 @@ export function niceMax(max: number): number {
 /** Bar heights in whole pixels for an axis of 0..axisMax; non-zero values are at least 1px tall. */
 export function barHeights(values: number[], plotHeight: number, axisMax: number): number[] {
   const top = axisMax > 0 ? axisMax : 1;
-  return values.map((v) => (v > 0 ? Math.min(plotHeight, Math.max(1, Math.round((v / top) * plotHeight))) : 0));
+  return values.map((v) => (Number.isFinite(v) && v > 0 ? Math.min(plotHeight, Math.max(1, Math.round((v / top) * plotHeight))) : 0));
 }
 
 export function formatMinutes(minutes: number | null): string {
-  if (minutes == null || !Number.isFinite(minutes)) return 'no data';
+  if (minutes == null || !Number.isFinite(minutes) || minutes < 0) return 'no data';
   const total = Math.round(minutes);
   const h = Math.floor(total / 60);
   const m = total % 60;

@@ -41,6 +41,9 @@ describe('barHeights', () => {
     expect(h[0]).toBeGreaterThanOrEqual(1);
     expect(h[1]).toBe(100);
   });
+  it('treats NaN, infinite and negative values as zero', () => {
+    expect(barHeights([Number.NaN, -3, Number.POSITIVE_INFINITY, 5], 100, 10)).toEqual([0, 0, 0, 50]);
+  });
   it('is empty for no values', () => {
     expect(barHeights([], 100, 1)).toEqual([]);
   });
@@ -49,6 +52,9 @@ describe('barHeights', () => {
 describe('formatters', () => {
   it('formats minutes', () => {
     expect(formatMinutes(null)).toBe('no data');
+    expect(formatMinutes(Number.NaN)).toBe('no data');
+    expect(formatMinutes(-5)).toBe('no data');
+    expect(formatMinutes(Number.POSITIVE_INFINITY)).toBe('no data');
     expect(formatMinutes(0)).toBe('0 min');
     expect(formatMinutes(20)).toBe('20 min');
     expect(formatMinutes(150)).toBe('2 h 30 min');
