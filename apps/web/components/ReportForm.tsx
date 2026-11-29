@@ -229,8 +229,8 @@ export function ReportForm() {
       <div role="status" className="notice">
         <h2>This animal has already been reported nearby</h2>
         <p>
-          Someone else reported the same kind of animal at this spot, so we added your report to theirs. Helpers have
-          already been alerted. Thank you for confirming.
+          Someone else reported the same kind of animal at this spot, so we added your report to theirs. You can follow
+          its progress on the report page. Thank you for confirming.
         </p>
         <a className="btn btn-primary" href={`/track/${existing}`}>
           View the existing report
@@ -383,7 +383,7 @@ export function ReportForm() {
               onChange={(e) => setContactPhone(e.target.value)}
             />
             <p id="phone-hint" className="hint">
-              Never shown publicly. Only shared with the helper who responds, so they can reach you.
+              Never shown publicly. Only seen by InnocentSoulz staff, so they can follow up on your report.
             </p>
           </div>
         </section>

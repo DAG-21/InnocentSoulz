@@ -14,7 +14,10 @@ interface AlertRow {
   blips: { animal_type: string; need: string; status: string } | null;
 }
 
-const KIND_LABELS: Record<string, string> = { no_helper_in_range: 'No helper in range' };
+const KIND_LABELS: Record<string, string> = {
+  no_helper_in_range: 'No helper in range',
+  no_helper_reached: 'Helpers matched but none reached',
+};
 
 export default async function AdminAlertsPage({
   searchParams,

@@ -19,6 +19,7 @@ const sql = postgres(env('SUPABASE_DB_URL'), { prepare: false, max: 3 });
 const deps: Deps = {
   sql,
   ipSalt: env('IP_HASH_SALT'),
+  proxySecret: Deno.env.get('TRACK_PROXY_SECRET') || undefined, // optional; see docs/deploy.md
   allowedOrigin: Deno.env.get('ALLOWED_ORIGIN') ?? '*', // set a real origin in production
   now: () => new Date(),
 };

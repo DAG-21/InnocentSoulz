@@ -1,4 +1,6 @@
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { reporterIp, statusText, trackForwardHeaders, type HelpersReached } from '../../../lib/tracking';
 import NearestResources from '../../../components/NearestResources';
 import AutoRefresh from '../../../components/AutoRefresh';
 
@@ -16,17 +18,12 @@ interface Tracking {
   createdAt: string;
   animalType: string;
   need: string;
+  helpersReached: HelpersReached;
   lat: number;
   lng: number;
   responders: { name: string; type: string }[];
   attendedAt?: string;
 }
-
-const STATUS_TEXT: Record<Tracking['status'], string> = {
-  open: 'Open. Nearby helpers have been alerted.',
-  responding: 'A helper is responding.',
-  attended: 'Attended. The animal has been helped.',
-};
 
 const utc = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
@@ -34,7 +31,13 @@ async function fetchTracking(token: string): Promise<Tracking | 'missing' | 'err
   const base = process.env.NEXT_PUBLIC_FUNCTIONS_URL;
   if (!base) return 'error';
   try {
-    const res = await fetch(`${base}/track-blip?token=${encodeURIComponent(token)}`, { cache: 'no-store' });
+    // Server-side fetch: forward the reporter's IP (trusted by the function only with the shared secret) so
+    // each reporter gets their own rate-limit bucket instead of all sharing this host's egress IP.
+    const forward = trackForwardHeaders(reporterIp(await headers()), process.env.TRACK_PROXY_SECRET);
+    const res = await fetch(`${base}/track-blip?token=${encodeURIComponent(token)}`, {
+      cache: 'no-store',
+      headers: forward,
+    });
     if (res.status === 404) return 'missing';
     if (!res.ok) return 'error';
     return (await res.json()) as Tracking;
@@ -50,6 +53,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
   if (result === 'error') {
     return (
       <>
+        <AutoRefresh />
         <h1>Your report</h1>
         <p role="alert">We could not load your report right now. Please refresh this page in a moment.</p>
       </>
@@ -62,7 +66,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
       <h1>Thank you, your report was sent</h1>
       <p>Keep this page&apos;s link to follow progress. Anyone with the link can see it.</p>
       <p role="status" data-testid="track-status">
-        <strong>Status:</strong> {STATUS_TEXT[t.status]}
+        <strong>Status:</strong> {statusText(t.status, t.helpersReached)}
       </p>
       <dl className="track-meta">
         <dt>Animal</dt>
@@ -94,7 +98,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
           ))}
         </ul>
       )}
-      <NearestResources lat={t.lat} lng={t.lng} />
+      <NearestResources lat={t.lat} lng={t.lng} helpersReached={t.helpersReached} />
     </>
   );
 }

@@ -12,8 +12,13 @@ export interface Deps {
   sql: Sql;
   verifyTurnstile(token: string, ip: string): Promise<boolean>;
   uploadPhoto(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
-  /** Fire-and-forget hook for `notify-helpers`; failures are swallowed. */
+  /** Hook for `notify-helpers`; failures are logged, never surfaced to the reporter. */
   notify(blipId: string): void | Promise<void>;
+  /**
+   * Keeps background work alive after the response is sent (EdgeRuntime.waitUntil on the edge).
+   * Defaults to fire-and-forget.
+   */
+  schedule?(task: Promise<unknown>): void;
   now(): Date;
   ipSalt: string;
   /** Value for Access-Control-Allow-Origin. Defaults to '*' (local dev only). */
@@ -124,9 +129,13 @@ export async function handleCreateBlip(request: Request, deps: Deps): Promise<Re
 
     if (outcome.notify) {
       try {
-        Promise.resolve(deps.notify(outcome.blipId)).catch(() => {});
-      } catch {
+        const task = Promise.resolve(deps.notify(outcome.blipId)).catch((e) => {
+          console.error('notify-helpers failed', e);
+        });
+        deps.schedule?.(task);
+      } catch (e) {
         // notification must never fail the request
+        console.error('notify-helpers failed', e);
       }
     }
     return reply(200, { blipId: outcome.blipId, trackingToken, merged: outcome.merged });
@@ -182,8 +191,10 @@ async function store(
       blipId = dup.id;
       await tx`insert into blip_merged_reports (idempotency_key, blip_id)
                values (${input.idempotencyKey}, ${blipId})`;
+      // A merged reporter's phone is kept (staff-only) when the blip has none; never overwritten.
       await tx`update blips set report_count = report_count + 1,
-               tracking_token_hashes = array_append(tracking_token_hashes, ${tokenHash})
+               tracking_token_hashes = array_append(tracking_token_hashes, ${tokenHash}),
+               contact_phone = coalesce(nullif(contact_phone, ''), ${input.contactPhone || null})
                where id = ${blipId}`;
     } else {
       const inserted = await tx<{ id: string }[]>`

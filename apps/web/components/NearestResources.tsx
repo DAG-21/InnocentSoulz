@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { directionsUrl, formatDistanceKm, telUrl } from '../lib/map';
 import { getSupabase } from '../lib/supabase';
+import { noResourcesText, type HelpersReached } from '../lib/tracking';
 
 interface Resource {
   id: string;
@@ -25,7 +26,15 @@ const TYPE_LABELS: Record<string, string> = {
   volunteer: 'Volunteer',
 };
 
-export default function NearestResources({ lat, lng }: { lat: number; lng: number }) {
+export default function NearestResources({
+  lat,
+  lng,
+  helpersReached,
+}: {
+  lat: number;
+  lng: number;
+  helpersReached?: HelpersReached;
+}) {
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   useEffect(() => {
@@ -48,7 +57,7 @@ export default function NearestResources({ lat, lng }: { lat: number; lng: numbe
         {state.kind === 'loading' && <p className="hint">Looking for clinics, NGOs and ambulances near the animal…</p>}
         {state.kind === 'error' && <p role="alert">We could not load nearby help right now. Please try again later.</p>}
         {state.kind === 'done' && state.items.length === 0 && (
-          <p>We do not have clinics, NGOs or ambulances listed yet. Helpers are still being alerted.</p>
+          <p>{noResourcesText(helpersReached)}</p>
         )}
       </div>
       {state.kind === 'done' && state.items.length > 0 && (

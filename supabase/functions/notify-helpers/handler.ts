@@ -59,6 +59,7 @@ export async function handleNotifyHelpers(request: Request, deps: Deps): Promise
       await deps.sql`
         insert into admin_alerts (blip_id, kind) values (${blipId}, 'no_helper_in_range')
         on conflict (blip_id) where kind = 'no_helper_in_range' do nothing`;
+      await deps.sql`update blips set helpers_reached = false where id = ${blipId}`;
       return json(200, { matched: 0, sent: 0, failed: 0 });
     }
 
@@ -96,6 +97,13 @@ export async function handleNotifyHelpers(request: Request, deps: Deps): Promise
       }
     }
     if (dead.length > 0) await deps.sql`delete from push_tokens where token in ${deps.sql(dead)}`;
+    // Helpers matched but nobody could be pushed (no tokens, or every push failed): tell staff.
+    if (sent === 0) {
+      await deps.sql`
+        insert into admin_alerts (blip_id, kind) values (${blipId}, 'no_helper_reached')
+        on conflict (blip_id) where kind = 'no_helper_reached' do nothing`;
+    }
+    await deps.sql`update blips set helpers_reached = ${sent > 0} where id = ${blipId}`;
     return json(200, { matched: matched[0].n, sent, failed });
   } catch (e) {
     console.error('notify-helpers failed', e);

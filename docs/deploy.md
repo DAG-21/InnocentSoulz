@@ -112,7 +112,7 @@ What each function reads (from the code):
 | Function | Reads | Notes |
 | --- | --- | --- |
 | `create-blip` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL` (provided by the platform), `IP_HASH_SALT` (required), `TURNSTILE_SECRET_KEY` (read on each request), `ALLOWED_ORIGIN` (optional) | calls `notify-helpers` with the service role key |
-| `track-blip` | `SUPABASE_DB_URL`, `IP_HASH_SALT`, `ALLOWED_ORIGIN` (optional) | |
+| `track-blip` | `SUPABASE_DB_URL`, `IP_HASH_SALT`, `ALLOWED_ORIGIN` (optional), `TRACK_PROXY_SECRET` (optional but recommended, see below) | read-only; the tracking page calls it from the web server |
 | `notify-helpers` | `SUPABASE_DB_URL`, `SUPABASE_SERVICE_ROLE_KEY` | no other secrets; talks to the Expo push API |
 
 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_DB_URL` are provided by the platform; do not set them.
@@ -168,6 +168,7 @@ the live site creates a blip and a photo in the `blip-photos` bucket; `/track/<t
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | build time, required | the anon (public) key |
 | `NEXT_PUBLIC_TURNSTILE_SITEKEY` | build time, required | the **real** site key. Production builds never fall back to the test key (fail closed) |
 | `NEXT_PUBLIC_MAP_STYLE_URL` | optional | default `https://tiles.openfreemap.org/styles/liberty` (free, no key). Keep the OpenFreeMap/OpenStreetMap attribution visible (the map shows it). Never use the public openstreetmap.org tile server |
+| `TRACK_PROXY_SECRET` | runtime, server only | same value as the `track-blip` function secret of that name. Lets the tracking page forward the reporter's IP so each reporter has their own rate-limit bucket. If unset on either side, all tracking pages share the web host's one 60/min bucket (and open pages refresh every 30 s), so set it in production. Generate with `openssl rand -hex 32` |
 | `SUPABASE_SERVICE_ROLE_KEY` | runtime, server only | used only by the admin "remove blip" action to delete photo files. Never `NEXT_PUBLIC_`, never committed. Without it blip removal is refused |
 
 `NEXT_PUBLIC_*` values are inlined into the bundle, so changing them means rebuilding. `next build` aborts listing any
@@ -254,9 +255,16 @@ app works.
 - **Settings** (admin console > Settings, applied immediately, no redeploy): `alert_radius_m` (default 3000 m, allowed
   100 to 50000) is how far from a blip helpers are alerted; `duplicate_radius_m` (default 50 m, allowed 0 to 1000) is
   how close a new report of the same animal type to an existing open blip is merged as a duplicate.
-- **Admin alerts** (`/admin/alerts`): the only kind raised today is "No helper in range": a new blip had zero helpers
-  within the alert radius. Action: phone nearby resources from the blip details page, or widen the radius, then
-  Resolve. A blip whose matched helpers have no push token raises no alert and sends no push (section 7).
+- **Admin alerts** (`/admin/alerts`): "No helper in range" (a new blip had zero helpers within the alert radius) and
+  "Helpers matched but none reached" (helpers matched but no push was delivered: no push tokens, or every push failed).
+  Action for both: phone nearby resources from the blip details page, or widen the radius, then Resolve. The reporter's
+  tracking page says plainly when nobody was reached and that staff were notified.
+- **Removing or disabling an abusive helper:** (1) Supabase dashboard > Authentication > Users > the helper > Ban user
+  (blocks sign-in and token refresh; their session can still be valid for up to the JWT lifetime, so also do step 2).
+  (2) SQL editor: `update public.helpers set status = 'rejected' where id = '<user uuid>';` stops them being alerted
+  (`helpers_within` only matches `verified`), then `delete from public.push_tokens where helper_id = '<user uuid>';`.
+  To remove the account entirely, delete the user in Authentication > Users; this cascades to their helper row, push
+  tokens and responses, but fails while they are `attended_by` on a blip, in which case ban and reject instead.
 - **Backups:** enable Supabase backups (daily on paid plans; point-in-time recovery is an add-on). Test a restore once.
   Photos in Storage are not covered by database backups; copy the `blip-photos` bucket if you need them preserved.
 - **Monitoring (keep it simple):** Supabase dashboard logs for the three functions (errors, 401s on `notify-helpers`);
@@ -299,8 +307,8 @@ Known limitations and owner decisions (accepted for v1):
    channel, maps links and SecureStore are all untested outside jest and a Node integration test.
 10. Real OpenFreeMap tile rendering and geolocation-granted map centring have no e2e coverage (e2e checks markers and
     the Mumbai fallback).
-11. A matched helper with no push token gets no push, and no admin alert is raised for it (the "no helper in range"
-    alert covers only zero matched helpers).
+11. A matched helper with no push token gets no push. If no matched helper could be pushed at all, a "Helpers matched
+    but none reached" admin alert is raised; a single unreachable helper among several reached ones is not flagged.
 12. Any signed-up user can self-insert as a helper (follows from 1; sign-up is open).
 13. `rate_limits` purge relies on pg_cron; without it the table grows.
 14. No privacy policy document exists in the repository; the stores may require one.

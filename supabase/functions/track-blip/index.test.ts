@@ -11,7 +11,8 @@ const PHONE = '+919999000111';
 const HELPER_PHONE = '+918888000222';
 let nowMs: number;
 
-const deps = (): Deps => ({ sql, ipSalt: 'test-salt', now: () => new Date(nowMs) });
+let proxySecret: string | undefined;
+const deps = (): Deps => ({ sql, ipSalt: 'test-salt', now: () => new Date(nowMs), proxySecret });
 const get = (token?: string, headers: Record<string, string> = {}) =>
   handleTrackBlip(
     new Request(`http://localhost/track-blip${token === undefined ? '' : `?token=${token}`}`, { headers }),
@@ -20,6 +21,7 @@ const get = (token?: string, headers: Record<string, string> = {}) =>
 
 beforeEach(async () => {
   nowMs = Date.now();
+  proxySecret = undefined;
   await sql`delete from rate_limits`;
   await sql`delete from blips where id = ${BLIP}`;
   await sql`delete from auth.users where id = ${HELPER}`;
@@ -91,6 +93,36 @@ describe('track-blip', () => {
     const post = await handleTrackBlip(new Request('http://localhost/track-blip?token=x', { method: 'POST' }), deps());
     expect(post.status).toBe(405);
     expect(post.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
+  it('reports helpersReached as null until notification finishes, then true or false', async () => {
+    expect((await (await get(TOKEN)).json()).helpersReached).toBeNull();
+    await sql`update blips set helpers_reached = false where id = ${BLIP}`;
+    expect((await (await get(TOKEN)).json()).helpersReached).toBe(false);
+    await sql`update blips set helpers_reached = true where id = ${BLIP}`;
+    expect((await (await get(TOKEN)).json()).helpersReached).toBe(true);
+  });
+
+  describe('forwarded reporter ip from the web server', () => {
+    const via = (ip: string, secret = 'shared-secret') => ({
+      'cf-connecting-ip': '198.51.100.1', // the web host's egress IP, same for every reporter
+      'x-reporter-ip': ip,
+      'x-track-secret': secret,
+    });
+    it('buckets by the forwarded ip when the secret matches', async () => {
+      proxySecret = 'shared-secret';
+      for (let i = 0; i < TRACK_RATE_LIMIT_MAX; i++) expect((await get(TOKEN, via('203.0.113.50'))).status).toBe(200);
+      expect((await get(TOKEN, via('203.0.113.50'))).status).toBe(429);
+      expect((await get(TOKEN, via('203.0.113.51'))).status).toBe(200);
+    });
+    it('ignores the forwarded ip on a wrong secret or when no secret is configured', async () => {
+      for (const [configured, sent] of [['shared-secret', 'wrong'], [undefined, 'shared-secret'], ['', '']] as const) {
+        proxySecret = configured;
+        await sql`delete from rate_limits`;
+        for (let i = 0; i < TRACK_RATE_LIMIT_MAX; i++) expect((await get(TOKEN, via(`203.0.113.${60 + i}`, sent))).status).toBe(200);
+        expect((await get(TOKEN, via('203.0.113.200', sent))).status).toBe(429);
+      }
+    });
   });
 
   it('rate-limits per IP with CORS on the 429', async () => {

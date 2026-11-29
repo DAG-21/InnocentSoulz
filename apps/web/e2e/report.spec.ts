@@ -174,3 +174,30 @@ test('when the Turnstile script cannot load, a message and a retry are shown and
   await expect(alert).toBeHidden();
   await expect(page.getByRole('button', { name: 'Send report' })).toBeEnabled();
 });
+
+// Real Deno runtime: create-blip must hand the notify call to the edge runtime (waitUntil) so notify-helpers runs
+// and, with nobody in range, records an admin alert; the reporter's tracking page must then say so honestly.
+test.describe('no helper in range', () => {
+  test.use({ geolocation: { latitude: -45.0, longitude: -140.0 } }); // mid South Pacific: no helper anywhere near
+  test('a submitted report raises a no_helper_in_range admin alert and the tracking page is honest', async ({ page }) => {
+    const type = uniqueType('Cat');
+    await fillReport(page, type);
+    const responsePromise = page.waitForResponse((r) => isCreate(r.request()));
+    await page.getByRole('button', { name: 'Send report' }).click();
+    const body = await (await responsePromise).json();
+    try {
+      await expect
+        .poll(
+          async () =>
+            (await withDb((sql) => sql`select kind from admin_alerts where blip_id = ${body.blipId}`)).map((r) => r.kind),
+          { timeout: 20_000 },
+        )
+        .toEqual(['no_helper_in_range']);
+      await expect(page).toHaveURL(new RegExp(`/track/${body.trackingToken}$`));
+      await expect(page.getByTestId('track-status')).toContainText(/could not reach a nearby helper/i);
+      await expect(page.getByTestId('track-status')).toContainText(/staff have been notified/i);
+    } finally {
+      await withDb((sql) => sql`delete from blips where id = ${body.blipId}`); // admin_alerts cascade
+    }
+  });
+});

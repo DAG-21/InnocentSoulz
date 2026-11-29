@@ -6,6 +6,13 @@ const hex = (buf: ArrayBuffer) =>
 export const sha256 = async (text: string) =>
   hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 
+export function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 // The first x-forwarded-for entry is client-controlled, so it is never used.
 // Prefer the platform header; otherwise take the entry appended by the nearest proxy.
 export function clientIp(request: Request): string {

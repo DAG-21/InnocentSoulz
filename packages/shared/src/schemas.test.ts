@@ -32,6 +32,12 @@ describe('createBlipInputSchema', () => {
   it('rejects an empty animalType', () => {
     expect(createBlipInputSchema.safeParse({ ...valid, animalType: '' }).success).toBe(false);
   });
+  it('rejects an over-long animalType and contactPhone, accepts the limits', () => {
+    expect(createBlipInputSchema.safeParse({ ...valid, animalType: 'a'.repeat(61) }).success).toBe(false);
+    expect(createBlipInputSchema.safeParse({ ...valid, animalType: 'a'.repeat(60) }).success).toBe(true);
+    expect(createBlipInputSchema.safeParse({ ...valid, contactPhone: '1'.repeat(31) }).success).toBe(false);
+    expect(createBlipInputSchema.safeParse({ ...valid, contactPhone: '1'.repeat(30) }).success).toBe(true);
+  });
   it('rejects a non-uuid idempotencyKey', () => {
     expect(createBlipInputSchema.safeParse({ ...valid, idempotencyKey: 'nope' }).success).toBe(false);
   });

@@ -2,6 +2,7 @@
 import postgres from 'postgres';
 import { handleCreateBlip, type Deps } from './handler.ts';
 
+declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void } | undefined;
 declare const Deno: {
   env: { get(name: string): string | undefined };
   serve(handler: (request: Request) => Response | Promise<Response>): void;
@@ -38,13 +39,17 @@ const deps: Deps = {
     });
     if (!res.ok) throw new Error(`photo upload failed: ${res.status}`);
   },
+  schedule(task) {
+    // Keep the isolate alive until notify-helpers has been called.
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(task);
+  },
   async notify(blipId) {
-    // Fire-and-forget; notify-helpers is built in Task 4.
-    await fetch(`${supabaseUrl}/functions/v1/notify-helpers`, {
+    const res = await fetch(`${supabaseUrl}/functions/v1/notify-helpers`, {
       method: 'POST',
       headers: { authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({ blipId }),
     });
+    if (!res.ok) throw new Error(`notify-helpers responded ${res.status}`);
   },
 };
 

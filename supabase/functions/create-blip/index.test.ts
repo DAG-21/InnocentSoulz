@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import postgres from 'postgres';
 import { handleCreateBlip, MAX_PHOTO_BYTES, RATE_LIMIT_MAX, type Deps } from './handler.ts';
 import { InvalidImageError, stripJpeg, stripPng } from './photos.ts';
@@ -246,6 +246,34 @@ describe('create-blip', () => {
     const gif = new TextEncoder().encode('GIF89a....');
     const res = await handleCreateBlip(req({ files: { animal1: gif } }), deps());
     expect(res.status).toBe(415);
+  });
+
+  it('hands the notify promise to the injected scheduler and logs failures', async () => {
+    const d = deps();
+    const scheduled: Promise<unknown>[] = [];
+    d.schedule = (p) => void scheduled.push(p);
+    d.notify = () => Promise.reject(new Error('boom'));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await handleCreateBlip(req(), d)).status).toBe(200);
+    expect(scheduled).toHaveLength(1);
+    await scheduled[0];
+    expect(quiet).toHaveBeenCalledWith('notify-helpers failed', expect.any(Error));
+    quiet.mockRestore();
+  });
+
+  it('a merged reporter phone is stored only when the blip has none, never overwritten', async () => {
+    const phoneOf = async () => (await sql`select contact_phone from blips`)[0].contact_phone;
+    const mk = (phone: string | undefined) => ({
+      lat: 12.97, lng: 77.59, animalType: 'dog', need: 'injured', description: 'x',
+      ...(phone ? { contactPhone: phone } : {}),
+      photoPaths: ['animal1'], idempotencyKey: key(), turnstileToken: 't',
+    });
+    await handleCreateBlip(req({ payload: mk(undefined) }), deps());
+    expect(await phoneOf()).toBeNull();
+    expect(await json(await handleCreateBlip(req({ payload: mk('+911111111111') }), deps()))).toMatchObject({ merged: true });
+    expect(await phoneOf()).toBe('+911111111111');
+    await handleCreateBlip(req({ payload: mk('+922222222222') }), deps());
+    expect(await phoneOf()).toBe('+911111111111');
   });
 
   it('a failing notifier never fails the request', async () => {

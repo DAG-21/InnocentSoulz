@@ -98,6 +98,38 @@ describe('notify-helpers', () => {
     expect(calls).toHaveLength(0);
   });
 
+  const reached = async () => (await sql`select helpers_reached from blips where id = ${BLIP}`)[0].helpers_reached;
+
+  it('records helpers_reached true when at least one push is sent', async () => {
+    await addTokens([H1, 'ExpoPushToken[a1]']);
+    await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    expect(await reached()).toBe(true);
+  });
+
+  it('matched helpers without any push token raise one no_helper_reached alert (idempotent)', async () => {
+    const res = await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    expect(await res.json()).toEqual({ matched: 2, sent: 0, failed: 0 });
+    await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    expect((await alerts()).map((r) => r.kind)).toEqual(['no_helper_reached']);
+    expect(await reached()).toBe(false);
+  });
+
+  it('all pushes failing raises a no_helper_reached alert', async () => {
+    await addTokens([H1, 'ExpoPushToken[a1]'], [H2, 'ExpoPushToken[b1]']);
+    failTokens.add('ExpoPushToken[a1]');
+    notRegistered.add('ExpoPushToken[b1]');
+    const res = await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    expect(await res.json()).toEqual({ matched: 2, sent: 0, failed: 2 });
+    expect((await alerts()).map((r) => r.kind)).toEqual(['no_helper_reached']);
+    expect(await reached()).toBe(false);
+  });
+
+  it('no match also records helpers_reached false', async () => {
+    await sql`delete from helpers where id in (${H1}, ${H2})`;
+    await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    expect(await reached()).toBe(false);
+  });
+
   it('push failure for one token does not stop others', async () => {
     await addTokens([H1, 'ExpoPushToken[a1]'], [H1, 'ExpoPushToken[a2]'], [H2, 'ExpoPushToken[b1]']);
     failTokens.add('ExpoPushToken[a1]');
