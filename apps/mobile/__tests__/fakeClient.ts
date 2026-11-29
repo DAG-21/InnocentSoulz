@@ -26,6 +26,14 @@ export function createFakeClient() {
     listeners: new Set<(event: string, s: Session | null) => void>(),
     signUps: 0,
     requireConfirmation: false,
+    /** What blips_in_my_area would return (the RPC does the radius filtering, not the fake). */
+    blips: [] as Row[],
+    tokens: new Map<string, string>(),
+    rpcCalls: [] as { name: string; args: Row }[],
+    /** Make an RPC fail with this message, by function name. */
+    rpcErrors: {} as Record<string, string>,
+    /** When set, RPCs wait for it before answering (to hold a request in flight). */
+    gate: null as Promise<void> | null,
   };
 
   const emit = (event: string) => state.listeners.forEach((l) => l(event, state.session));
@@ -67,6 +75,33 @@ export function createFakeClient() {
     },
   };
 
+  async function rpc(name: string, args: Row = {}): Promise<{ data: any; error: any }> {
+    state.rpcCalls.push({ name, args });
+    if (state.gate) await state.gate;
+    if (state.rpcErrors[name]) return { data: null, error: { message: state.rpcErrors[name] } };
+    const uid = state.session?.user.id;
+    if (!uid) return { data: null, error: { message: 'permission denied', code: '42501' } };
+    const blip = state.blips.find((b) => b.id === args.p_blip_id);
+    switch (name) {
+      case 'blips_in_my_area':
+        return { data: state.blips.filter((b) => b.status !== 'attended').map((b) => ({ ...b })), error: null };
+      case 'claim_blip':
+        if (!blip) return { data: null, error: { message: 'blip not found' } };
+        if (blip.status === 'open') blip.status = 'responding';
+        return { data: null, error: null };
+      case 'mark_attended':
+        if (!blip) return { data: null, error: { message: 'blip not found' } };
+        blip.status = 'attended';
+        blip.attended_note = args.p_note;
+        return { data: null, error: null };
+      case 'register_push_token':
+        state.tokens.set(args.p_token, uid);
+        return { data: null, error: null };
+      default:
+        return { data: null, error: { message: `unknown rpc ${name}` } };
+    }
+  }
+
   function from(table: string) {
     let op: 'select' | 'insert' | 'update' = 'select';
     let payload: Row = {};
@@ -81,6 +116,10 @@ export function createFakeClient() {
     };
 
     async function run(single: boolean): Promise<{ data: any; error: any }> {
+      if (table === 'public_blips') {
+        const row = state.blips.find((b) => b.id === eq?.[1] && b.status !== 'attended');
+        return { data: row ? { ...row } : null, error: null };
+      }
       if (table === 'settings') {
         return { data: state.alertRadius == null ? null : { value: state.alertRadius }, error: null };
       }
@@ -106,7 +145,7 @@ export function createFakeClient() {
     return b;
   }
 
-  const client = { auth, from } as unknown as SupabaseClient;
+  const client = { auth, from, rpc } as unknown as SupabaseClient;
   return {
     client,
     state,
@@ -118,6 +157,11 @@ export function createFakeClient() {
       state.alertRadius = 5000;
       state.signUps = 0;
       state.requireConfirmation = false;
+      state.blips = [];
+      state.tokens.clear();
+      state.rpcCalls.length = 0;
+      state.rpcErrors = {};
+      state.gate = null;
     },
     /** A signed-in account with no helpers row (failed half-way signup). */
     seedOrphan() {

@@ -37,7 +37,7 @@ describe('account without a helpers row', () => {
     await renderRouter('./app', { initialUrl: '/inbox' });
     expect(await screen.findByText('Complete your profile')).toBeOnTheScreen();
     expect(screen).toHavePathname('/complete-profile');
-    expect(screen.queryByTestId('inbox-placeholder')).toBeNull();
+    expect(screen.queryByTestId('inbox-list')).toBeNull();
     expect(screen.queryByLabelText('Email')).toBeNull();
     expect(screen.queryByLabelText('Password')).toBeNull();
   });
@@ -47,7 +47,7 @@ describe('account without a helpers row', () => {
     await renderRouter('./app', { initialUrl: '/' });
     await completeForm();
 
-    await waitFor(() => expect(screen.getByTestId('inbox-placeholder')).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByTestId('inbox-list')).toBeOnTheScreen());
     expect(screen).toHavePathname('/inbox');
     expect(fake.state.signUps).toBe(0);
     expect(fake.state.inserts).toEqual([

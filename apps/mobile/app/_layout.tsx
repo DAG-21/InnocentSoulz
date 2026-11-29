@@ -32,6 +32,10 @@ function Routes() {
       <Stack.Screen name="index" />
       <Stack.Protected guard={!!session && !!hasProfile}>
         <Stack.Screen name="(helper)" />
+        <Stack.Screen
+          name="blip/[id]"
+          options={{ headerShown: true, headerTitleAlign: 'center', title: 'Animal alert' }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!!session && hasProfile === false}>
         <Stack.Screen name="(complete)" />

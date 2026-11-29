@@ -64,7 +64,7 @@ describe('helper signup', () => {
     await captureLocation();
     await submit();
 
-    await waitFor(() => expect(screen.getByTestId('inbox-placeholder')).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByTestId('inbox-list')).toBeOnTheScreen());
     expect(screen).toHavePathname('/inbox');
     expect(fake.state.inserts).toHaveLength(1);
     expect(fake.state.inserts[0]).toEqual({

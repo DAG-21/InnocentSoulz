@@ -60,11 +60,14 @@ export function Button({
   title,
   onPress,
   busy,
+  disabled,
   variant = 'primary',
 }: {
   title: string;
   onPress: () => void;
   busy?: boolean;
+  /** Disabled without a spinner (for example while a sibling button is working). */
+  disabled?: boolean;
   variant?: 'primary' | 'secondary';
 }) {
   const primary = variant === 'primary';
@@ -72,14 +75,14 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: !!busy, busy: !!busy }}
-      disabled={busy}
+      accessibilityState={{ disabled: !!(busy || disabled), busy: !!busy }}
+      disabled={busy || disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         primary ? styles.buttonPrimary : styles.buttonSecondary,
         pressed && { opacity: 0.8 },
-        busy && { opacity: 0.6 },
+        (busy || disabled) && { opacity: 0.6 },
       ]}
     >
       {busy ? (

@@ -9,8 +9,12 @@
     "newArchEnabled": true,
     "ios": { "bundleIdentifier": "org.innocentsoulz.helper", "supportsTablet": false },
     "android": { "package": "org.innocentsoulz.helper" },
+    "extra": {
+      "eas": { "projectId": "REPLACE_WITH_REAL_EAS_PROJECT_ID" }
+    },
     "plugins": [
       "expo-router",
+      "expo-notifications",
       "expo-secure-store",
       [
         "expo-location",

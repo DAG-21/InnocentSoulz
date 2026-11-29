@@ -13,6 +13,7 @@ import {
   signUpHelper,
   updateMyHelper,
 } from '../../lib/helpers';
+import { claimBlip, fetchBlip, fetchInbox, markAttended, registerPushToken } from '../../lib/blips';
 import type { SignupInput } from '../../lib/validation';
 
 const URL = process.env.SUPABASE_URL ?? 'http://127.0.0.1:55321';
@@ -64,7 +65,12 @@ async function signUp(tag: string, over: Partial<SignupInput> = {}) {
   return { client, id };
 }
 
+const createdBlips: string[] = [];
+let originalRadius: unknown;
+
 afterAll(async () => {
+  if (originalRadius !== undefined) await admin.from('settings').update({ value: originalRadius }).eq('key', 'alert_radius_m');
+  if (createdBlips.length) await admin.from('blips').delete().in('id', createdBlips);
   for (const id of created) await admin.auth.admin.deleteUser(id);
 });
 
@@ -187,5 +193,97 @@ describe('helper data layer against the local stack', () => {
     const radius = await fetchAlertRadiusM(anon);
     expect(typeof radius).toBe('number');
     expect(radius).toBeGreaterThan(0);
+  });
+});
+
+describe('push token and inbox against the local stack', () => {
+  // A remote spot of ocean-side land so only this run's blips fall inside the helper's radius.
+  const base = { lat: -45.0, lng: 170.0 + Math.random() * 5 };
+  const at = (dLat: number) => `SRID=4326;POINT(${base.lng} ${base.lat + dLat})`;
+
+  async function blip(dLat: number, over: Record<string, unknown> = {}): Promise<string> {
+    const { data, error } = await admin
+      .from('blips')
+      .insert({ location: at(dLat), animal_type: 'dog', need: 'injured', contact_phone: '+999 secret', ...over })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+    createdBlips.push(data.id);
+    return data.id;
+  }
+  const ids = (list: { id: string }[]) => list.map((b) => b.id);
+
+  it('registers a token once and moves it to the next helper on the same device', async () => {
+    const a = await signUp('push-a');
+    const b = await signUp('push-b');
+    const token = `ExponentPushToken[${run}-device]`;
+    await registerPushToken(a.client, token);
+    await registerPushToken(a.client, token);
+    let rows = await admin.from('push_tokens').select('helper_id').eq('token', token);
+    expect(rows.data).toEqual([{ helper_id: a.id }]);
+
+    await registerPushToken(b.client, token);
+    rows = await admin.from('push_tokens').select('helper_id').eq('token', token);
+    expect(rows.data).toEqual([{ helper_id: b.id }]);
+  });
+
+  it('returns blips inside the alert radius, not outside, and follows settings.alert_radius_m', async () => {
+    const h = await signUp('inbox-a', { location: base });
+    const near = await blip(0.01); // about 1.1 km
+    const far = await blip(0.05); // about 5.5 km
+
+    const inbox = await fetchInbox(h.client);
+    expect(ids(inbox)).toContain(near);
+    expect(ids(inbox)).not.toContain(far);
+    const row = inbox.find((x) => x.id === near)!;
+    expect(row.distanceM).toBeGreaterThan(1000);
+    expect(row.distanceM).toBeLessThan(1200);
+    expect(row).toMatchObject({ animalType: 'dog', need: 'injured', status: 'open', reportCount: 1 });
+    expect(JSON.stringify(inbox)).not.toMatch(/secret|contact_phone|token_hash/);
+
+    const cur = await admin.from('settings').select('value').eq('key', 'alert_radius_m').single();
+    originalRadius ??= cur.data!.value;
+    await admin.from('settings').update({ value: 8000 }).eq('key', 'alert_radius_m');
+    expect(ids(await fetchInbox(h.client))).toEqual(expect.arrayContaining([near, far]));
+    await admin.from('settings').update({ value: 500 }).eq('key', 'alert_radius_m');
+    expect(ids(await fetchInbox(h.client))).not.toContain(near);
+    await admin.from('settings').update({ value: originalRadius }).eq('key', 'alert_radius_m');
+  });
+
+  it('claims, then attended removes the blip from the inbox', async () => {
+    const h = await signUp('inbox-b', { location: base });
+    const id = await blip(0.002);
+    expect((await fetchInbox(h.client)).find((x) => x.id === id)!.status).toBe('open');
+
+    await claimBlip(h.client, id);
+    expect((await fetchInbox(h.client)).find((x) => x.id === id)!.status).toBe('responding');
+    expect((await fetchBlip(h.client, id))!.status).toBe('responding');
+
+    await markAttended(h.client, id, '  fed and taken to the clinic  ');
+    expect(ids(await fetchInbox(h.client))).not.toContain(id);
+    expect(await fetchBlip(h.client, id)).toBeNull();
+    const row = await admin.from('blips').select('status, attended_by, attended_note').eq('id', id).single();
+    expect(row.data).toEqual({ status: 'attended', attended_by: h.id, attended_note: 'fed and taken to the clinic' });
+  });
+
+  it('refuses anon and signed-in non-helpers', async () => {
+    const id = await blip(0.003);
+    const anon = newClient();
+    await expect(fetchInbox(anon)).rejects.toThrow();
+    await expect(claimBlip(anon, id)).rejects.toThrow();
+    await expect(markAttended(anon, id)).rejects.toThrow();
+    await expect(registerPushToken(anon, 'ExponentPushToken[anon]')).rejects.toThrow();
+
+    const email = `nonhelper-${run}@example.test`;
+    const su = await newClient().auth.signUp({ email, password: 'correct-horse-battery' });
+    created.push(su.data.user!.id);
+    const nh = newClient();
+    await nh.auth.signInWithPassword({ email, password: 'correct-horse-battery' });
+    await expect(fetchInbox(nh)).rejects.toThrow(/only helpers/);
+    await expect(claimBlip(nh, id)).rejects.toThrow(/only helpers/);
+    await expect(markAttended(nh, id)).rejects.toThrow(/only helpers/);
+    await expect(registerPushToken(nh, 'ExponentPushToken[nh]')).rejects.toThrow(/only helpers/);
+    const row = await admin.from('blips').select('status').eq('id', id).single();
+    expect(row.data!.status).toBe('open');
   });
 });
