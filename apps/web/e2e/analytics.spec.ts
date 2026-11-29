@@ -138,7 +138,7 @@ test('page shows an empty state in every section with no data', async ({ page })
   ]) {
     await expect(section(page, name).locator('.empty')).toBeVisible();
   }
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveCount(0);
 });
 
 test('non-admin is redirected from /admin/analytics', async ({ page, context }) => {
@@ -170,6 +170,6 @@ test('invalid window param falls back safely (no 500)', async ({ page }) => {
     const res = await page.goto(`/admin/analytics?${q}`);
     expect(res!.status(), q).toBe(200);
     await expect(page.getByText('Window: the last 30 days')).toBeVisible();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveCount(0);
   }
 });

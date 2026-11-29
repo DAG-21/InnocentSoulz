@@ -180,12 +180,25 @@ test('admin session cookies are HttpOnly and invisible to page scripts', async (
   for (const c of auth) {
     expect(c).toMatch(/HttpOnly/i);
     expect(c).toMatch(/SameSite=Lax/i);
-    expect(c).not.toMatch(/;s*Secure/i); // Secure is production-only (unit tested in lib/admin/cookies.test.ts)
+    expect(c).not.toMatch(/;\s*Secure/i); // Secure is production-only (unit tested in lib/admin/cookies.test.ts)
   }
   const jar = (await context.cookies()).filter((c) => c.name.startsWith('sb-'));
   expect(jar.length).toBeGreaterThan(0);
   expect(jar.every((c) => c.httpOnly)).toBe(true);
   expect(await page.evaluate(() => document.cookie)).not.toContain('sb-');
+  // Signing out clears the cookies; the clearing Set-Cookie headers must be HttpOnly too.
+  const clearing: string[] = [];
+  page.on('response', async (res) => {
+    if (res.request().method() === 'POST') {
+      clearing.push(...(await res.headersArray()).filter((h) => h.name.toLowerCase() === 'set-cookie').map((h) => h.value));
+    }
+  });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(() => clearing.filter((c) => c.startsWith('sb-')).length).toBeGreaterThan(0);
+  for (const c of clearing.filter((c) => c.startsWith('sb-'))) {
+    expect(c).toMatch(/HttpOnly/i);
+    expect(c).toMatch(/SameSite=Lax/i);
+  }
   // The public app still works without any session.
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'InnocentSoulz' })).toBeVisible();

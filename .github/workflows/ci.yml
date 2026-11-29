@@ -1,0 +1,144 @@
+# Mirrors scripts/ci-local.sh step for step. Only local Supabase demo keys and Cloudflare Turnstile TEST keys are
+# used; real secrets are never needed here (they belong in the hosting provider / Supabase secrets, see docs/deploy.md).
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Local Supabase demo anon key (public, identical on every local stack).
+      LOCAL_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Vendor shared into the edge functions and check it
+        run: |
+          pnpm functions:vendor
+          pnpm functions:vendor:check
+
+      - name: Typecheck all packages
+        run: |
+          pnpm --filter shared exec tsc --noEmit
+          pnpm --filter functions exec tsc --noEmit
+          pnpm --filter web exec tsc --noEmit
+          pnpm --filter mobile typecheck
+
+      - name: Shared unit tests
+        run: pnpm --filter shared test
+
+      - name: Web unit tests
+        run: pnpm --filter web test
+
+      - name: Mobile jest
+        run: pnpm --filter mobile test
+
+      - name: Supabase start
+        run: supabase start
+
+      # Node suites leave rows behind that break pgTAP counts, so reset the DB before every DB-dependent group.
+      - name: pgTAP
+        run: |
+          supabase db reset
+          supabase test db
+
+      - name: Functions suite (includes claim-attended concurrency)
+        run: |
+          supabase db reset
+          pnpm --filter functions test
+
+      - name: notify-helpers smoke (real edge runtime)
+        run: |
+          supabase db reset
+          pnpm functions:serve > functions-serve.log 2>&1 &
+          for i in $(seq 1 90); do grep -q "Using supabase-edge-runtime" functions-serve.log && break; sleep 2; done
+          grep -q "Using supabase-edge-runtime" functions-serve.log || { cat functions-serve.log; exit 1; }
+          pnpm --filter functions smoke
+
+      - name: Mobile DB-backed integration
+        run: |
+          supabase db reset
+          pnpm --filter mobile test:integration
+
+      - name: Web build (4 required vars in the environment)
+        env:
+          NEXT_PUBLIC_FUNCTIONS_URL: http://127.0.0.1:55321/functions/v1
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:55321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.LOCAL_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITEKEY: 1x00000000000000000000AA # Cloudflare always-pass TEST key
+        run: |
+          rm -rf apps/web/.next
+          pnpm --filter web build
+
+      - name: Web build (vars only from .env.local)
+        run: |
+          printf '%s\n' \
+            'NEXT_PUBLIC_FUNCTIONS_URL=http://127.0.0.1:55321/functions/v1' \
+            'NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:55321' \
+            "NEXT_PUBLIC_SUPABASE_ANON_KEY=$LOCAL_ANON_KEY" \
+            'NEXT_PUBLIC_TURNSTILE_SITEKEY=1x00000000000000000000AA' > apps/web/.env.local
+          rm -rf apps/web/.next
+          env -u NEXT_PUBLIC_FUNCTIONS_URL -u NEXT_PUBLIC_SUPABASE_URL -u NEXT_PUBLIC_SUPABASE_ANON_KEY -u NEXT_PUBLIC_TURNSTILE_SITEKEY \
+            pnpm --filter web build
+          rm -f apps/web/.env.local
+          rm -rf apps/web/.next
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium (browser and OS deps)
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm --filter web exec playwright install-deps chromium
+          else
+            pnpm --filter web exec playwright install --with-deps chromium
+          fi
+
+      - name: Web e2e (Playwright against the real stack)
+        run: |
+          supabase db reset
+          cp supabase/functions/.env.example supabase/functions/.env.local
+          pnpm --filter web e2e # starts functions:serve and next dev on port 3417 itself
+
+      - name: Mobile bundle check (expo export)
+        run: |
+          cp apps/mobile/.env.example apps/mobile/.env
+          pnpm --filter mobile exec expo export --platform android
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+
+      - name: Supabase stop
+        if: always()
+        run: supabase stop --no-backup
