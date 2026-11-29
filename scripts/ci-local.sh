@@ -82,7 +82,7 @@ functions_smoke() {
   # `pnpm functions:serve` spawns npx -> supabase CLI -> docker container; stop them all.
   kill $pid 2>/dev/null || true
   if command -v taskkill >/dev/null 2>&1; then taskkill //PID $pid //T //F >/dev/null 2>&1 || true; fi
-  docker ps -q --filter "name=supabase_edge_runtime" | xargs -r docker stop >/dev/null 2>&1 || true
+  docker ps -q --filter "name=supabase_edge_runtime_innocentSoulz" | xargs -r docker stop >/dev/null 2>&1 || true
   rm -f "$log"
   return $rc
 }

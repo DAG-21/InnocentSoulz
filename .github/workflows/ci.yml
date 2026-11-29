@@ -1,4 +1,4 @@
-# Mirrors scripts/ci-local.sh step for step. Only local Supabase demo keys and Cloudflare Turnstile TEST keys are
+# Same steps in the same order as scripts/ci-local.sh (differences: GitHub-specific setup, caching, artifact upload). Only local Supabase demo keys and Cloudflare Turnstile TEST keys are
 # used; real secrets are never needed here (they belong in the hosting provider / Supabase secrets, see docs/deploy.md).
 name: CI
 
@@ -29,7 +29,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0 # the CLI version scripts/ci-local.sh resolves via npx
 
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
@@ -73,6 +73,13 @@ jobs:
         run: |
           supabase db reset
           pnpm functions:serve > functions-serve.log 2>&1 &
+          SERVE_PID=$!
+          # Stop serve and this project's edge-runtime container even if the smoke test fails, so the e2e step can start its own.
+          cleanup() {
+            kill "$SERVE_PID" 2>/dev/null || true
+            docker ps -q --filter "name=supabase_edge_runtime_innocentSoulz" | xargs -r docker stop >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
           for i in $(seq 1 90); do grep -q "Using supabase-edge-runtime" functions-serve.log && break; sleep 2; done
           grep -q "Using supabase-edge-runtime" functions-serve.log || { cat functions-serve.log; exit 1; }
           pnpm --filter functions smoke

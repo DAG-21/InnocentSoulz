@@ -27,5 +27,5 @@ Prerequisites: Node 22, pnpm 12.x, Docker.
     pnpm --filter web dev                     # http://localhost:3000
     pnpm --filter mobile start                # Expo
 
-Tests: `pnpm -r test` for unit tests, `bash scripts/ci-local.sh` for everything. Details, ports and the full local
+Tests: `pnpm -r test` for unit tests (the DB-backed node suites leave rows behind, so run `npx supabase db reset` before `npx supabase test db`), `bash scripts/ci-local.sh` for everything. Details, ports and the full local
 quick start are in [docs/deploy.md](docs/deploy.md) (section 8). To put it on the internet, follow the same guide.
