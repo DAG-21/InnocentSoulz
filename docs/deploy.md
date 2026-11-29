@@ -136,6 +136,8 @@ Local values live in `supabase/functions/.env.local` (copy `.env.example`; git-i
 
 (`pnpm functions:deploy` runs `supabase functions deploy` after vendoring; extra arguments are passed through.)
 
+`supabase/config.jsonc` maps each function to `functions/deno.json` (`import_map`). Without it the hosted bundler fails with `Relative import path "postgres" not prefixed...` `[verified against the hosted project]`. Docker is not required for this deploy path.
+
 - `create-blip` and `track-blip` are public endpoints called from browsers with no Supabase session, so they need
   `--no-verify-jwt`. `create-blip` protects itself with Turnstile and a per-IP rate limit (10 requests per hour).
 - `notify-helpers` must **not** be public. Its handler rejects any request whose `Authorization: Bearer` is not exactly
