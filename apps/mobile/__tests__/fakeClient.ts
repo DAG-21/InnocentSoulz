@@ -25,6 +25,7 @@ export function createFakeClient() {
     alertRadius: 5000 as number | null,
     listeners: new Set<(event: string, s: Session | null) => void>(),
     signUps: 0,
+    requireConfirmation: false,
   };
 
   const emit = (event: string) => state.listeners.forEach((l) => l(event, state.session));
@@ -47,6 +48,7 @@ export function createFakeClient() {
       }
       const user = { id: `user-${state.users.size + 1}`, email, password };
       state.users.set(user.id, user);
+      if (state.requireConfirmation) return { data: { user: { id: user.id }, session: null }, error: null };
       startSession(user);
       emit('SIGNED_IN');
       return { data: { user: { id: user.id }, session: state.session }, error: null };
@@ -115,6 +117,13 @@ export function createFakeClient() {
       state.session = null;
       state.alertRadius = 5000;
       state.signUps = 0;
+      state.requireConfirmation = false;
+    },
+    /** A signed-in account with no helpers row (failed half-way signup). */
+    seedOrphan() {
+      const user = { id: 'user-orphan', email: 'orphan@example.test', password: 'password123' };
+      state.users.set(user.id, user);
+      startSession(user);
     },
     /** A signed-in helper with a stored profile, as after a previous signup. */
     seedHelper(over: Row = {}) {

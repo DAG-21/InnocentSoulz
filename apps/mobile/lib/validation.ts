@@ -22,6 +22,9 @@ export const signupSchema = profileFieldsSchema.extend({
   location,
 });
 
+/** Details-only form for a signed-in account that has no helpers row yet. */
+export const completeProfileSchema = signupSchema.omit({ email: true, password: true });
+
 export type SignupInput = z.infer<typeof signupSchema>;
 export type ProfileFields = z.infer<typeof profileFieldsSchema>;
 

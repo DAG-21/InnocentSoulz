@@ -6,6 +6,7 @@ jest.mock('../lib/supabase', () => ({ supabase: require('./fakeClient').fake.cli
 jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3 },
   requestForegroundPermissionsAsync: jest.fn(),
+  hasServicesEnabledAsync: jest.fn(),
   getCurrentPositionAsync: jest.fn(),
 }));
 
@@ -13,6 +14,7 @@ const mockLocation = Location as jest.Mocked<typeof Location>;
 
 beforeEach(() => {
   fake.reset();
+  mockLocation.hasServicesEnabledAsync.mockResolvedValue(true);
   fake.seedHelper();
   mockLocation.requestForegroundPermissionsAsync.mockResolvedValue({ status: 'granted' } as any);
   mockLocation.getCurrentPositionAsync.mockResolvedValue({ coords: { latitude: 1.5, longitude: 2.5 } } as any);

@@ -96,7 +96,7 @@ export async function signUpHelper(client: SupabaseClient, input: SignupInput): 
   } else {
     userId = signUp.data.user?.id;
     if (!signUp.data.session) {
-      throw new Error('Email confirmation is required by this project. Confirm your email, then sign in.');
+      throw new Error('Check your email and confirm your account, then sign in. You will finish setting up your helper profile after you sign in.');
     }
   }
   if (!userId) throw new Error('Sign up failed. Please try again.');

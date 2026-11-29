@@ -9,7 +9,7 @@ describe('geo helpers', () => {
   it('decodes the hex EWKB PostgREST returns', () => {
     expect(parseGeographyPoint(encodeEwkb(-33.8688, 151.2093))).toEqual({ lat: -33.8688, lng: 151.2093 });
     // Real value from the local stack for POINT(77.594566 12.971599)
-    expect(parseGeographyPoint('0101000020E6100000CDCCCCCCCCCC5340000000000000F83F')).not.toBeNull();
+    expect(parseGeographyPoint('0101000020E610000000000000000008400000000000000440')).toEqual({ lat: 2.5, lng: 3 });
   });
 
   it('decodes GeoJSON and tolerates null or junk', () => {

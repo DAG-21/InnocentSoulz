@@ -17,5 +17,5 @@ Expo SDK 58 + Expo Router + TypeScript, one codebase for iPhone and Android. Exp
 ## Tests
 
 - `pnpm --filter mobile test`: jest-expo + React Native Testing Library, fake Supabase client (no network).
-- `pnpm --filter mobile test:integration`: DB-backed, Node environment, needs the local stack (`npx supabase start` at the repo root; stop it with `npx supabase stop`). It runs the app's own `lib/helpers.ts` against real Auth, RLS and PostGIS. Override with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`.
+- `pnpm --filter mobile test:integration`: DB-backed, Node environment, needs the local stack (`npx supabase start` at the repo root; stop it with `npx supabase stop`). It runs the app's own `lib/helpers.ts` against real Auth, RLS and PostGIS. The service_role key is never committed: the test reads `SUPABASE_SERVICE_ROLE_KEY`, or else asks the running stack via `npx supabase status -o env`, and fails with a clear message if neither works. Other overrides: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_DB_URL`.
 - Bundling check: `pnpm --filter mobile exec expo export --platform android` (needs `.env`).

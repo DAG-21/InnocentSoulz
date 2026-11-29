@@ -1,4 +1,4 @@
-import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { useState, type ComponentRef, type Ref } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -140,10 +140,6 @@ export function ServicesInput({ value, onChange }: { value: string[]; onChange: 
       </View>
     </View>
   );
-}
-
-export function Section({ children }: { children: ReactNode }) {
-  return <View style={{ marginBottom: 8 }}>{children}</View>;
 }
 
 export const styles = StyleSheet.create({

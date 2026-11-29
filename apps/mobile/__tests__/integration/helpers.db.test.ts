@@ -2,6 +2,8 @@
 // Run:  npx supabase start   (repo root)   then   pnpm --filter mobile test:integration
 // Override with SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY for another stack.
 import { afterAll, describe, expect, it } from 'vitest';
+import { execSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import postgres from 'postgres';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -18,9 +20,23 @@ const URL = process.env.SUPABASE_URL ?? 'http://127.0.0.1:55321';
 const ANON =
   process.env.SUPABASE_ANON_KEY ??
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
-const SERVICE =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ??
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+// The service_role key must never be committed. Take it from SUPABASE_SERVICE_ROLE_KEY, or ask the
+// running local stack (`npx supabase status -o env`).
+function serviceRoleKey(): string {
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) return process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const out = execSync('npx --yes supabase status -o env', { cwd: resolve(__dirname, '../../../..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const m = /^SERVICE_ROLE_KEY="([^"]+)"/m.exec(out);
+    if (m) return m[1];
+  } catch {
+    // fall through to the error below
+  }
+  throw new Error(
+    'SUPABASE_SERVICE_ROLE_KEY is not set and `npx supabase status -o env` could not provide it. ' +
+      'Start the local stack (`npx supabase start`) or export SUPABASE_SERVICE_ROLE_KEY.',
+  );
+}
+const SERVICE = serviceRoleKey();
 
 const newClient = (key = ANON) => createClient(URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
 const admin = newClient(SERVICE);
@@ -139,6 +155,25 @@ describe('helper data layer against the local stack', () => {
     expect((await fetchMyHelper(client, id))!.name).toBe('Test Clinic e');
 
     await expect(signUpHelper(newClient(), input(tag))).rejects.toThrow(/already exists/);
+  });
+
+  it('lets an account with no helpers row sign in and create the row through the data layer', async () => {
+    const tag = 'g';
+    const { email, password } = input(tag);
+    const su = await newClient().auth.signUp({ email, password });
+    created.push(su.data.user!.id);
+
+    const client = newClient();
+    const login = await client.auth.signInWithPassword({ email, password });
+    expect(login.error).toBeNull();
+    const id = login.data.user!.id;
+    expect(await fetchMyHelper(client, id)).toBeNull();
+
+    await createHelperRow(client, id, input(tag));
+    const me = await fetchMyHelper(client, id);
+    expect(me).toMatchObject({ id, type: 'clinic', name: 'Test Clinic g' });
+    expect(me!.location!.lat).toBeCloseTo(12.971599, 6);
+    expect(me!.location!.lng).toBeCloseTo(77.594566, 6);
   });
 
   it('createHelperRow is rejected for an unauthenticated client', async () => {

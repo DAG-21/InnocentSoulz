@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { fetchMyHelper } from './helpers';
 
 interface AppState {
   client: SupabaseClient;
@@ -10,6 +11,11 @@ interface AppState {
    * once the helpers row exists (and stays on the signup screen if it failed).
    */
   runSignup: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** For a signed-in user: whether their helpers row exists (undefined while checking). */
+  hasProfile: boolean | undefined;
+  profileError: string | undefined;
+  /** Re-check the helpers row (after creating it, or to retry a failed check). */
+  refreshProfile: () => Promise<void>;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -46,7 +52,30 @@ export function AppProvider({ client, children }: { client: SupabaseClient; chil
     [client],
   );
 
-  const value = useMemo(() => ({ client, session, runSignup }), [client, session, runSignup]);
+  const userId = session?.user.id;
+  const [hasProfile, setHasProfile] = useState<boolean | undefined>();
+  const [profileError, setProfileError] = useState<string>();
+
+  const refreshProfile = useCallback(async () => {
+    if (!userId) return;
+    setProfileError(undefined);
+    try {
+      setHasProfile(!!(await fetchMyHelper(client, userId)));
+    } catch (e) {
+      setProfileError(e instanceof Error ? e.message : 'Could not load your profile.');
+    }
+  }, [client, userId]);
+
+  useEffect(() => {
+    setHasProfile(undefined);
+    setProfileError(undefined);
+    if (userId) void refreshProfile();
+  }, [userId, refreshProfile]);
+
+  const value = useMemo(
+    () => ({ client, session, runSignup, hasProfile, profileError, refreshProfile }),
+    [client, session, runSignup, hasProfile, profileError, refreshProfile],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -3,24 +3,38 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppProvider, useApp } from '../lib/app-context';
 import { supabase } from '../lib/supabase';
-import { colors } from '../components/ui';
+import { Button, FieldError, colors, styles } from '../components/ui';
 
 function Routes() {
-  const { session } = useApp();
-  if (session === undefined) {
+  const { client, session, hasProfile, profileError, refreshProfile } = useApp();
+
+  if (session && profileError) {
+    return (
+      <View style={[styles.screen, styles.content, { justifyContent: 'center' }]}>
+        <FieldError message={profileError} />
+        <Button title="Try again" onPress={refreshProfile} />
+        <View style={{ height: 16 }} />
+        <Button title="Sign out" variant="secondary" onPress={() => client.auth.signOut()} />
+      </View>
+    );
+  }
+  if (session === undefined || (session && hasProfile === undefined)) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg }}>
         <ActivityIndicator accessibilityLabel="Loading" color={colors.primary} />
       </View>
     );
   }
-  // Routing is driven purely by whether a session exists. The helper's verification status is
-  // never read here: verification is deferred in v1.
+  // Routing depends only on whether a session exists and whether the helpers row exists. The
+  // row's verification status is never read: verification is deferred in v1.
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
-      <Stack.Protected guard={!!session}>
+      <Stack.Protected guard={!!session && !!hasProfile}>
         <Stack.Screen name="(helper)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!!session && hasProfile === false}>
+        <Stack.Screen name="(complete)" />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name="(auth)" />

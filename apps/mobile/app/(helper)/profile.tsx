@@ -10,7 +10,7 @@ import { fieldErrors, profileFieldsSchema } from '../../lib/validation';
 
 export default function Profile() {
   const { client, session } = useApp();
-  const userId = session!.user.id;
+  const userId = session?.user.id;
   const [profile, setProfile] = useState<HelperProfile | null>();
   const [loadError, setLoadError] = useState<string>();
   const [name, setName] = useState('');
@@ -25,6 +25,7 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (!userId) return;
     let active = true;
     fetchMyHelper(client, userId)
       .then((p) => {
@@ -53,6 +54,7 @@ export default function Profile() {
       return;
     }
     setErrors({});
+    if (!userId) return;
     setBusy(true);
     try {
       await updateMyHelper(client, userId, parsed.data, recaptured && location ? location : undefined);
