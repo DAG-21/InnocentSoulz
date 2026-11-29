@@ -5,6 +5,11 @@ const PORT = 3417;
 const LOCAL_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
 
+// Local Supabase demo service-role key (public, identical on every local stack). Only the admin photo-removal
+// action reads it, server-side.
+const LOCAL_SERVICE_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/global-setup.ts',
@@ -39,6 +44,7 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55321',
         NEXT_PUBLIC_SUPABASE_ANON_KEY: LOCAL_ANON_KEY,
         NEXT_PUBLIC_TURNSTILE_SITEKEY: '1x00000000000000000000AA',
+        SUPABASE_SERVICE_ROLE_KEY: LOCAL_SERVICE_KEY,
         TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
       },
     },

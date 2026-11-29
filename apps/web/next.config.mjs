@@ -27,6 +27,17 @@ export default function nextConfig(phase) {
       // The tracking token is a secret in the URL.
       return [
         {
+          // Admin pages: private, never cached or indexed, never framed.
+          source: '/admin/:path*',
+          headers: [
+            { key: 'Cache-Control', value: 'no-store, max-age=0' },
+            { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+            { key: 'X-Frame-Options', value: 'DENY' },
+            { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+            { key: 'Referrer-Policy', value: 'no-referrer' },
+          ],
+        },
+        {
           source: '/track/:path*',
           headers: [
             { key: 'Referrer-Policy', value: 'no-referrer' },

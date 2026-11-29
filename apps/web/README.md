@@ -64,3 +64,41 @@ table before each run (create-blip allows 10 requests per hour per IP). The test
 Turnstile widget and the edge function's siteverify call talk to Cloudflare.
 
 Stop afterwards with `npx --yes supabase stop`.
+
+## Admin console (`/admin`)
+
+Admin pages: overview counts, blips (filter active / stale / attended, details, photos, remove with a confirmation
+step), alerts (resolve), helpers (read-only; verify/reject is deferred), directory (CSV import and delete) and settings
+(`alert_radius_m` 100..50000, `duplicate_radius_m` 0..1000; matching reads the `settings` table, so changes apply
+immediately). Admin is the only place reporter and helper phone numbers are shown. Pages are `noindex`, `no-store`
+and `X-Frame-Options: DENY` (`next.config.mjs`).
+
+**Identity.** An admin is a Supabase Auth user whose `app_metadata.role` is `admin` (the same claim `is_admin()` in the
+database checks). Sign in at `/admin/login` with email and password. Pages and server actions run with the admin's own
+session cookies (`@supabase/ssr`), so RLS and the `admin_*` RPCs stay the enforcement layer. The middleware only
+redirects; every page and every server action re-verifies the claim server-side (`lib/admin/auth.ts`). A revoked admin
+loses web access on the next request; an already-issued JWT can still satisfy RLS until it expires (default 1 hour).
+
+**Create or promote an admin** (service-role key from your environment, never committed):
+
+    SUPABASE_URL=http://127.0.0.1:55321 SUPABASE_SERVICE_ROLE_KEY=<service_role key> \
+      node apps/web/scripts/make-admin.mjs admin@example.com 'a-long-password'
+
+With no password an existing user is promoted unchanged, and a new user gets a random password printed once.
+
+**Service-role key.** `SUPABASE_SERVICE_ROLE_KEY` is read only by `lib/admin/service.ts` (`import 'server-only'`), only
+to delete photo objects from the `blip-photos` bucket after `admin_remove_blip` deleted the blip. Set it as a server
+secret; without it, blip removal is refused (so no photo is orphaned). It is never exposed to the client bundle.
+
+**Stale blips and purge jobs (pg_cron).** Migration `0010_admin.sql` adds `flag_stale_blips()` (not attended, older than
+48 hours = `STALE_AFTER_HOURS`, no responses; idempotent) scheduled hourly, and `purge_rate_limits()` (rows older than 2
+days) scheduled daily at 03:17 UTC. Both are service-role only. The migration schedules them only when pg_cron is
+available; otherwise it just logs a notice. On hosted Supabase enable the extension (Database > Extensions > pg_cron), then
+run in the SQL editor:
+
+    select cron.schedule('flag-stale-blips', '0 * * * *', 'select public.flag_stale_blips()');
+    select cron.schedule('purge-rate-limits', '17 3 * * *', 'select public.purge_rate_limits()');
+
+**CSV import** (`/admin/directory`): header `type,name,phone,address,lat,lng`, at most 1000 rows and 256 KB. Invalid
+rows are reported with line numbers and skipped, valid rows are imported, rows with the same name and coordinates are
+skipped. Cells are stored as plain text and never evaluated; they are not re-exported.
