@@ -26,6 +26,7 @@ export default async function AdminOverviewPage() {
     ['Unresolved alerts', alerts, '/admin/alerts'],
     ['Helpers', helpers, '/admin/helpers'],
     ['Directory resources', resources, '/admin/directory'],
+    ['Analytics (medians, rates)', '→', '/admin/analytics'],
   ] as const;
   return (
     <>

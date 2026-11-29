@@ -420,3 +420,39 @@ main:has(> .admin-shell) {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Admin analytics */
+.chart {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.chart-bar {
+  fill: var(--accent);
+}
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart-text {
+  fill: var(--muted);
+  font-size: 10px;
+}
+.meter {
+  height: 0.75rem;
+  max-width: 40rem;
+  background: #e4e7eb;
+  border-radius: 0.375rem;
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  background: var(--accent);
+}
+.window-picker .admin-nav {
+  padding: 0;
+}

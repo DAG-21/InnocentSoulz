@@ -8,6 +8,7 @@ const LINKS = [
   ['/admin/alerts', 'Alerts'],
   ['/admin/helpers', 'Helpers'],
   ['/admin/directory', 'Directory'],
+  ['/admin/analytics', 'Analytics'],
   ['/admin/settings', 'Settings'],
 ] as const;
 
