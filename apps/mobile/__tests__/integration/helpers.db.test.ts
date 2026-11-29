@@ -13,7 +13,7 @@ import {
   signUpHelper,
   updateMyHelper,
 } from '../../lib/helpers';
-import { claimBlip, fetchBlip, fetchInbox, markAttended, registerPushToken } from '../../lib/blips';
+import { claimBlip, fetchBlip, fetchInbox, markAttended, registerPushToken, unregisterPushToken } from '../../lib/blips';
 import type { SignupInput } from '../../lib/validation';
 
 const URL = process.env.SUPABASE_URL ?? 'http://127.0.0.1:55321';
@@ -285,5 +285,25 @@ describe('push token and inbox against the local stack', () => {
     await expect(registerPushToken(nh, 'ExponentPushToken[nh]')).rejects.toThrow(/only helpers/);
     const row = await admin.from('blips').select('status').eq('id', id).single();
     expect(row.data!.status).toBe('open');
+  });
+});
+
+describe('push token lifecycle against the local stack', () => {
+  it('unregister removes only the caller own token; bad token shapes are rejected', async () => {
+    const a = await signUp('tok-a');
+    const b = await signUp('tok-b');
+    const ta = `ExponentPushToken[${run}-a]`;
+    const tb = `ExpoPushToken[${run}-b]`;
+    await registerPushToken(a.client, ta);
+    await registerPushToken(b.client, tb);
+
+    await unregisterPushToken(a.client, tb); // not a's token: silently nothing
+    expect((await admin.from('push_tokens').select('token').eq('token', tb)).data).toHaveLength(1);
+    await unregisterPushToken(a.client, ta);
+    expect((await admin.from('push_tokens').select('token').eq('token', ta)).data).toHaveLength(0);
+
+    await expect(registerPushToken(a.client, 'garbage')).rejects.toThrow(/invalid push token/);
+    await expect(registerPushToken(a.client, `ExponentPushToken[${'x'.repeat(250)}]`)).rejects.toThrow(/invalid push token/);
+    await expect(unregisterPushToken(newClient(), ta)).rejects.toThrow();
   });
 });

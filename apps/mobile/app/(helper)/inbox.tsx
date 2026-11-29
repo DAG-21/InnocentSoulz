@@ -130,7 +130,7 @@ export default function Inbox() {
               </Text>
               <Text style={styles.lead}>New alerts within your alert radius will appear here. Pull down to refresh.</Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListFooterComponent={
           <Link href="/profile" style={{ color: colors.primary, fontSize: 16, padding: 8 }}>

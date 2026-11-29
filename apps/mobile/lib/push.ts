@@ -4,7 +4,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { blipIdFromPushData, registerPushToken } from './blips';
+import { blipIdFromPushData, registerPushToken, unregisterPushToken } from './blips';
 
 export type PushStatus =
   | 'unknown' // not checked yet
@@ -15,6 +15,7 @@ export type PushStatus =
 
 let status: PushStatus = 'unknown';
 let lastStored: string | null = null;
+let lastToken: string | null = null;
 const listeners = new Set<() => void>();
 
 function setStatus(next: PushStatus) {
@@ -39,6 +40,7 @@ export function usePushStatus(): PushStatus {
 /** For tests and sign-out. */
 export function resetPushState() {
   lastStored = null;
+  lastToken = null;
   status = 'unknown';
   listeners.forEach((l) => l());
 }
@@ -88,6 +90,7 @@ export async function registerForPush(helperId: string, client?: SupabaseClient)
       await registerPushToken(c, token);
       lastStored = key;
     }
+    lastToken = token;
     setStatus('registered');
   } catch (e) {
     console.warn('push registration failed', e instanceof Error ? e.message : e);
@@ -120,4 +123,41 @@ export function listenForNotificationTaps(open: (blipId: string) => void): () =>
 export function listenForNotifications(onReceived: () => void): () => void {
   const sub = Notifications.addNotificationReceivedListener(() => onReceived());
   return () => sub.remove();
+}
+
+/**
+ * Sign out: first unregister this device's push token so it stops receiving this helper's alerts,
+ * then clear the module's push state, then sign out. The unregister is best effort: if it fails
+ * (offline, expired session) sign-out still completes and the failure is returned, not thrown.
+ */
+const SIGN_OUT_UNREGISTER_TIMEOUT_MS = 5000;
+
+export async function signOutWithPushCleanup(client: SupabaseClient): Promise<{ pushError?: string }> {
+  let pushError: string | undefined;
+  const unregister = async () => {
+    let token = lastToken;
+    if (!token && Device.isDevice) {
+      const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+      token = (await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)).data;
+    }
+    if (token) await unregisterPushToken(client, token);
+  };
+  try {
+    // Never let a slow network hold sign-out hostage.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Timed out while unregistering this device from alerts.')), SIGN_OUT_UNREGISTER_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([unregister(), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    pushError = e instanceof Error ? e.message : 'Could not unregister this device from alerts.';
+    console.warn('push unregister failed', pushError);
+  }
+  resetPushState();
+  await client.auth.signOut();
+  return { pushError };
 }

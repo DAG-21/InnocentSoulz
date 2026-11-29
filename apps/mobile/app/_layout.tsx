@@ -1,3 +1,4 @@
+import { signOutWithPushCleanup } from '../lib/push';
 import { ActivityIndicator, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,7 +15,7 @@ function Routes() {
         <FieldError message={profileError} />
         <Button title="Try again" onPress={refreshProfile} />
         <View style={{ height: 16 }} />
-        <Button title="Sign out" variant="secondary" onPress={() => client.auth.signOut()} />
+        <Button title="Sign out" variant="secondary" onPress={() => void signOutWithPushCleanup(client)} />
       </View>
     );
   }

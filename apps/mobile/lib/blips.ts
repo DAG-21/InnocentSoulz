@@ -66,6 +66,15 @@ export async function registerPushToken(client: SupabaseClient, token: string): 
   if (error) throw new Error(error.message);
 }
 
+/** Removes the calling helper's own row for this token (sign-out). */
+export async function unregisterPushToken(client: SupabaseClient, token: string): Promise<void> {
+  const { error } = await client.rpc('unregister_push_token', { p_token: token });
+  if (error) throw new Error(error.message);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
+
 export const photoPublicUrl = (supabaseUrl: string, path: string): string =>
   `${supabaseUrl}/storage/v1/object/public/blip-photos/${path.split('/').map(encodeURIComponent).join('/')}`;
 
@@ -89,13 +98,11 @@ export function timeSince(iso: string, now = Date.now()): string {
   return `${Math.floor(hours / 24)} d ago`;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** The blip id carried by a push payload, or null for anything malformed. */
 export function blipIdFromPushData(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const id = (data as { blipId?: unknown }).blipId;
-  return typeof id === 'string' && UUID.test(id) ? id : null;
+  return isUuid(id) ? id : null;
 }
 
 export const NEED_LABELS: Record<string, string> = {

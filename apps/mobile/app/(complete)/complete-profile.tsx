@@ -1,3 +1,4 @@
+import { signOutWithPushCleanup } from '../../lib/push';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { Button, FieldError, styles } from '../../components/ui';
@@ -47,7 +48,7 @@ export default function CompleteProfile() {
         <FieldError message={failure} />
         <Button title="Save and continue" onPress={submit} busy={busy} />
         <View style={{ height: 16 }} />
-        <Button title="Sign out" variant="secondary" onPress={() => client.auth.signOut()} />
+        <Button title="Sign out" variant="secondary" onPress={() => void signOutWithPushCleanup(client)} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

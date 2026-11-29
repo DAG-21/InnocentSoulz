@@ -5,6 +5,7 @@ import { useApp } from '../../lib/app-context';
 import {
   claimBlip,
   fetchBlip,
+  isUuid,
   mapsUrl,
   markAttended,
   NEED_LABELS,
@@ -29,7 +30,7 @@ export default function BlipDetail() {
 
   const load = useCallback(async () => {
     try {
-      setBlip(await fetchBlip(client, id));
+      setBlip(isUuid(id) ? await fetchBlip(client, id) : null);
       setLoadError(undefined);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Could not load this alert.');

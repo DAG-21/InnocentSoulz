@@ -185,7 +185,7 @@ describe('blip detail actions', () => {
   });
 
   it('opens a maps app for the blip location', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
     await openBlip(A);
     await screen.findByText('Status: Open');
     await fireEvent.press(screen.getByRole('button', { name: 'Open in Maps' }));
@@ -221,5 +221,101 @@ describe('tapping a push notification', () => {
 
     await act(async () => tap(response({ blipId: B })));
     await waitFor(() => expect(screen).toHavePathname(`/blip/${B}`));
+  });
+});
+
+describe('sign-out and push cleanup', () => {
+  const { signOutWithPushCleanup, getPushStatus } = require('../lib/push');
+
+  it('sign-out unregisters the token first, then signs out, and resets push state', async () => {
+    await registerForPush('user-seed', fake.client);
+    expect(fake.state.tokens.size).toBe(1);
+    expect(getPushStatus()).toBe('registered');
+    const order: string[] = [];
+    const realSignOut = fake.client.auth.signOut.bind(fake.client.auth);
+    jest.spyOn(fake.client.auth, 'signOut').mockImplementation(async () => {
+      order.push('signOut');
+      return realSignOut();
+    });
+    const realRpc = fake.client.rpc.bind(fake.client);
+    jest.spyOn(fake.client, 'rpc').mockImplementation(((name: string, args: any) => {
+      order.push(name);
+      return realRpc(name, args);
+    }) as any);
+
+    const result = await signOutWithPushCleanup(fake.client);
+    expect(order).toEqual(['unregister_push_token', 'signOut']);
+    expect(result.pushError).toBeUndefined();
+    expect(fake.state.tokens.size).toBe(0);
+    expect(fake.state.session).toBeNull();
+    expect(getPushStatus()).toBe('unknown');
+  });
+
+  it('sign-out still completes when unregister fails, and reports the failure', async () => {
+    await registerForPush('user-seed', fake.client);
+    fake.state.rpcErrors.unregister_push_token = 'offline';
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const result = await signOutWithPushCleanup(fake.client);
+    expect(result.pushError).toBe('offline');
+    expect(fake.state.session).toBeNull();
+    expect(getPushStatus()).toBe('unknown');
+  });
+
+  it('a new session starts with a clean status (denied does not carry over)', async () => {
+    N.getPermissionsAsync.mockResolvedValue({ status: 'denied', canAskAgain: false } as any);
+    await registerForPush('user-seed', fake.client);
+    expect(getPushStatus()).toBe('denied');
+    await signOutWithPushCleanup(fake.client);
+    expect(getPushStatus()).toBe('unknown');
+  });
+
+  it('the profile Sign out button unregisters this device', async () => {
+    await renderRouter('./app', { initialUrl: '/profile' });
+    await waitFor(() => expect(fake.state.tokens.size).toBe(1));
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(fake.state.tokens.size).toBe(0));
+    await waitFor(() => expect(fake.state.session).toBeNull());
+  });
+});
+
+describe('push payload handling', () => {
+  const { blipIdFromPushData } = require('../lib/blips');
+  const { listenForNotificationTaps } = require('../lib/push');
+  const resp = (data: unknown) => ({ notification: { request: { content: { data } } } }) as any;
+
+  it('blipIdFromPushData accepts only a UUID blipId', () => {
+    expect(blipIdFromPushData({ blipId: A })).toBe(A);
+    expect(blipIdFromPushData({ blipId: A, extra: 1, nested: { x: 1 } })).toBe(A);
+    for (const bad of [undefined, null, 'x', 42, [], {}, { blipId: 1 }, { blipId: 'nope' }, { blipId: `${A}x` }, { blipId: ['a'] }]) {
+      expect(blipIdFromPushData(bad)).toBeNull();
+    }
+  });
+
+  it('listenForNotificationTaps opens valid taps and ignores malformed ones', () => {
+    const open = jest.fn();
+    const off = listenForNotificationTaps(open);
+    const tap = N.addNotificationResponseReceivedListener.mock.calls.at(-1)![0] as (r: unknown) => void;
+    tap(undefined);
+    tap({});
+    tap({ notification: {} });
+    tap(resp(undefined));
+    tap(resp('str'));
+    tap(resp({ blipId: 'not-a-uuid' }));
+    expect(open).not.toHaveBeenCalled();
+    tap(resp({ blipId: B, other: 'ignored' }));
+    expect(open).toHaveBeenCalledWith(B);
+    off();
+  });
+
+  it('a malformed cold-start response is ignored', () => {
+    const open = jest.fn();
+    N.getLastNotificationResponse.mockReturnValue(resp({ blipId: 'zzz' }));
+    listenForNotificationTaps(open)();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('a non-UUID blip route param shows the not-found screen without querying', async () => {
+    await renderRouter('./app', { initialUrl: '/blip/not-a-uuid' });
+    expect(await screen.findByText('This alert is no longer open')).toBeOnTheScreen();
   });
 });

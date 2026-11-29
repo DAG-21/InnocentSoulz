@@ -27,7 +27,7 @@ function PushSetup() {
     return () => sub.remove();
   }, [helperId, client]);
 
-  useEffect(() => listenForNotificationTaps((blipId) => router.push(`/blip/${blipId}` as never)), [router]);
+  useEffect(() => listenForNotificationTaps((blipId) => router.navigate(`/blip/${blipId}` as never)), [router]);
 
   return null;
 }

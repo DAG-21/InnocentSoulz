@@ -94,6 +94,9 @@ export function createFakeClient() {
         blip.status = 'attended';
         blip.attended_note = args.p_note;
         return { data: null, error: null };
+      case 'unregister_push_token':
+        if (state.tokens.get(args.p_token) === uid) state.tokens.delete(args.p_token);
+        return { data: null, error: null };
       case 'register_push_token':
         state.tokens.set(args.p_token, uid);
         return { data: null, error: null };
