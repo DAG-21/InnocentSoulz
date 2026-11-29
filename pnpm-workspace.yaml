@@ -4,3 +4,4 @@ packages:
   - supabase/functions
 allowBuilds:
   esbuild: true
+  '@parcel/watcher': false
