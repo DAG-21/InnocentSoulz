@@ -4,6 +4,10 @@ import { noResourcesText, reporterIp, statusText, trackForwardHeaders } from './
 const hdr = (o: Record<string, string>) => ({ get: (n: string) => o[n] ?? null });
 
 describe('statusText', () => {
+  it('for a lost animal says no helpers are alerted and staff were notified', () => {
+    expect(statusText('open', null, 'lost')).toMatch(/no helpers are alerted.*staff/i);
+    expect(statusText('responding', null, 'lost')).toMatch(/responding/i);
+  });
   it('only claims helpers were alerted when they were', () => {
     expect(statusText('open', true)).toMatch(/helpers have been alerted/i);
     expect(statusText('open', null)).toMatch(/We are alerting/);

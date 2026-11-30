@@ -1,4 +1,5 @@
 import WorldMapLoader from './WorldMapLoader';
+import NewReportButton from './NewReportButton';
 
 /** Full-viewport home: the map, a minimal brand header, and a reserved slot for the "New report" button. */
 export default function MapScreen() {
@@ -14,8 +15,9 @@ export default function MapScreen() {
           Report an animal
         </a>
       </noscript>
-      {/* Task 4: the "New report" button mounts here (bottom right). Keep this container empty until then. */}
-      <div id="new-report-slot" className="new-report-slot" />
+      <div id="new-report-slot" className="new-report-slot">
+        <NewReportButton />
+      </div>
     </div>
   );
 }

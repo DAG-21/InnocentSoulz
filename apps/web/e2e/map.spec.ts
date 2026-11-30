@@ -169,7 +169,7 @@ test('home page HTML contains the page title without running JavaScript', async 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle(/InnocentSoulz/);
     await expect(page.getByRole('heading', { level: 1, name: 'InnocentSoulz' })).toBeVisible();
-    // Interim no-JS route to the report page (Task 4 replaces it with the New report button).
+    // No-JS route to the report page (the New report button needs JavaScript); /report redirects to the modal.
     await expect(page.getByRole('link', { name: 'Report an animal' })).toHaveAttribute('href', '/report');
   } finally {
     await context.close();
@@ -227,15 +227,17 @@ test('after reporting, nearest resources show even when none are within 3 km', a
                       st_setsrid(st_makepoint(72.8777, 19.576), 4326)::geography)`;
   });
   try {
-    await page.goto('/report');
+    await page.goto('/report'); // redirects to /?report=1, which opens the modal
+    await expect(page.getByRole('dialog', { name: 'New report' })).toBeVisible();
     await page.getByRole('button', { name: 'Take photo of the animal' }).click();
     await page.getByRole('button', { name: 'Take photo of the surroundings' }).click();
     await expect(page.getByTestId('photo')).toHaveCount(2);
-    await page.getByLabel('Animal type').fill(uniqueType('Pig'));
-    await page.getByLabel('What does it need?').selectOption('injured');
+    await page.getByRole('radio', { name: 'Injured' }).check();
+    await page.getByRole('radio', { name: 'Other', exact: true }).last().check();
+    await page.getByLabel('Which animal? (optional)').fill(uniqueType('Pig'));
     await expect(page.getByRole('button', { name: 'Send report' })).toBeEnabled();
     await page.getByRole('button', { name: 'Send report' }).click();
-    await expect(page).toHaveURL(/\/track\/.+/);
+    await expect(page.getByTestId('tracking-link')).toBeVisible();
 
     const panel = page.getByTestId('nearest-resources');
     await expect(panel).toContainText(name);
@@ -445,7 +447,7 @@ for (const [width, height] of [
   });
 }
 
-test('the empty new-report slot is present for the report button', async ({ page }) => {
+test('the new-report slot holds the New report button', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#new-report-slot')).toBeAttached();
+  await expect(page.locator('#new-report-slot').getByRole('button', { name: 'New report' })).toBeVisible();
 });

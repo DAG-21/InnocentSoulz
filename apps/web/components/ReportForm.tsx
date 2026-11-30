@@ -1,32 +1,47 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { NEED_TYPES, type NeedType } from 'shared';
+import { ANIMAL_TYPES, CONDITIONS, type AnimalType, type Condition, type NeedType } from 'shared';
 import { Turnstile } from './Turnstile';
+import NearestResources from './NearestResources';
 import { compressToJpeg } from '../lib/image';
 import { canSubmit, type DeviceState } from '../lib/guard';
 import { resolveTurnstileSiteKey } from '../lib/config';
 import { NETWORK_ERROR_MESSAGE, messageForStatus } from '../lib/errors';
+import { LOST_REPORT_TEXT } from '../lib/tracking';
 import {
+  ANIMAL_LABELS,
   MAX_DESCRIPTION,
   MAX_PHOTOS,
+  animalTypeValue,
   buildRequestBody,
+  urgentAllowed,
   validateReport,
   type PhotoKind,
   type ReportErrors,
 } from '../lib/payload';
 
 const FUNCTIONS_URL = process.env.NEXT_PUBLIC_FUNCTIONS_URL ?? '';
-const ANIMAL_SUGGESTIONS = ['Dog', 'Cat', 'Cow', 'Bird', 'Monkey', 'Goat', 'Horse', 'Donkey', 'Pig', 'Squirrel'];
 const NEED_LABELS: Record<NeedType, string> = {
   injured: 'Injured',
   sick: 'Sick',
   trapped: 'Trapped',
   abandoned: 'Abandoned',
   lost: 'Lost animal',
-  other: 'Something else',
+  other: 'Other',
 };
+const NEED_ORDER: NeedType[] = ['injured', 'sick', 'trapped', 'abandoned', 'lost', 'other'];
+const CONDITION_LABELS: Record<Condition, string> = {
+  conscious: 'It is conscious',
+  can_move: 'It can move',
+  aggressive_or_scared: 'Aggressive or scared',
+};
+const TRISTATE = [
+  { value: '', label: 'Not sure' },
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+];
+const toTri = (v: string): boolean | null => (v === 'yes' ? true : v === 'no' ? false : null);
 
 interface Photo {
   id: number;
@@ -37,6 +52,29 @@ interface Photo {
 interface Location {
   lat: number;
   lng: number;
+  accuracy?: number;
+}
+
+/** Big tap-friendly single choice, built on a native radio so keyboard and screen readers just work. */
+function Choice({
+  name,
+  value,
+  label,
+  checked,
+  onChange,
+}: {
+  name: string;
+  value: string;
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label className={`choice${checked ? ' is-checked' : ''}`}>
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} />
+      <span>{label}</span>
+    </label>
+  );
 }
 
 function Blocker({ title, children, onRetry }: { title: string; children: React.ReactNode; onRetry: () => void }) {
@@ -53,7 +91,6 @@ function Blocker({ title, children, onRetry }: { title: string; children: React.
 
 export function ReportForm() {
   const turnstileSiteKey = resolveTurnstileSiteKey(process.env.NEXT_PUBLIC_TURNSTILE_SITEKEY, process.env.NODE_ENV);
-  const router = useRouter();
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   // Camera
@@ -72,10 +109,18 @@ export function ReportForm() {
   const photoId = useRef(0);
   const photosRef = useRef(photos);
   photosRef.current = photos;
-  const [animalType, setAnimalType] = useState('');
+  const [animal, setAnimal] = useState<AnimalType | ''>('');
+  const [otherAnimal, setOtherAnimal] = useState('');
   const [need, setNeed] = useState<NeedType>('injured');
+  const [urgent, setUrgent] = useState(false);
+  const [animalCount, setAnimalCount] = useState(1);
+  const [condition, setCondition] = useState<Condition[]>([]);
   const [description, setDescription] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [reporterName, setReporterName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
+  const [stillThere, setStillThere] = useState('');
+  const [canStay, setCanStay] = useState('');
   const [errors, setErrors] = useState<ReportErrors>({});
   const [captureError, setCaptureError] = useState<string | null>(null);
 
@@ -86,6 +131,7 @@ export function ReportForm() {
   const sendingRef = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string | null>(null);
+  const [done, setDone] = useState<{ token: string; need: NeedType; lat: number; lng: number } | null>(null);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -134,7 +180,7 @@ export function ReportForm() {
     setGps('starting');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
         setGps('ready');
       },
       (err) => setGps(err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable'),
@@ -177,11 +223,19 @@ export function ReportForm() {
     if (sendingRef.current || !location || !token) return;
     if (!canSubmit({ camera, gps, hasLocation: true, hasToken: true, sending: sendingRef.current })) return;
     const draft = {
-      ...location,
-      animalType,
+      lat: location.lat,
+      lng: location.lng,
+      animalType: animalTypeValue(animal, otherAnimal),
       need,
       description,
       contactPhone,
+      urgent,
+      animalCount,
+      condition,
+      landmark,
+      reporterName,
+      stillThere: toTri(stillThere),
+      canStay: toTri(canStay),
       photos: photos.map(({ kind, blob }) => ({ kind, blob })),
       idempotencyKey,
     };
@@ -217,7 +271,7 @@ export function ReportForm() {
         setExisting(body.trackingToken);
         return;
       }
-      router.push(`/track/${body.trackingToken}`);
+      setDone({ token: body.trackingToken, need, lat: location.lat, lng: location.lng });
     } catch {
       setSendError(messageForStatus(500));
       sendingRef.current = false;
@@ -225,10 +279,33 @@ export function ReportForm() {
     }
   };
 
+  if (done) {
+    const trackHref = `/track/${done.token}`;
+    return (
+      <div className="report-body" role="status" data-testid="report-success">
+        <h3>Thank you, your report was sent</h3>
+        {done.need === 'lost' ? (
+          <p data-testid="lost-copy">{LOST_REPORT_TEXT}</p>
+        ) : (
+          <p>Nearby helpers are being alerted.</p>
+        )}
+        <p>Keep your private link to follow progress. Anyone with the link can see the report.</p>
+        <a className="btn btn-primary btn-block" href={trackHref} data-testid="tracking-link">
+          Open tracking page
+        </a>
+        <p className="hint">
+          <span className="sr">Tracking link: </span>
+          <code className="track-url">{trackHref}</code>
+        </p>
+        <NearestResources lat={done.lat} lng={done.lng} helpersReached={done.need === 'lost' ? false : undefined} />
+      </div>
+    );
+  }
+
   if (existing) {
     return (
-      <div role="status" className="notice">
-        <h2>This animal has already been reported nearby</h2>
+      <div role="status" className="notice report-body">
+        <h3>This animal has already been reported nearby</h3>
         <p>
           Someone else reported the same kind of animal at this spot, so we added your report to theirs. You can follow
           its progress on the report page. Thank you for confirming.
@@ -240,28 +317,38 @@ export function ReportForm() {
     );
   }
 
+  const urgentOk = urgentAllowed(need);
+  const errorSummary = Object.values(errors).filter(Boolean);
+  const toggleCondition = (c: Condition) =>
+    setCondition((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
+
   return (
     <>
       {(camera === 'denied' || camera === 'unavailable') && (
-        <Blocker title="Camera is blocked" onRetry={() => setCameraAttempt((n) => n + 1)}>
-          <p>
-            {camera === 'denied'
-              ? 'We need the camera to take photos of the animal. Allow camera access for this site in your browser settings, then tap Try again.'
-              : 'We could not start the camera. Check that this page is opened over HTTPS, that no other app is using the camera, and that camera access is allowed in your browser settings, then tap Try again.'}
-          </p>
-        </Blocker>
+        <div className="report-body">
+          <Blocker title="Camera is blocked" onRetry={() => setCameraAttempt((n) => n + 1)}>
+            <p>
+              {camera === 'denied'
+                ? 'We need the camera to take photos of the animal. Allow camera access for this site in your browser settings, then tap Try again.'
+                : 'We could not start the camera. Check that this page is opened over HTTPS, that no other app is using the camera, and that camera access is allowed in your browser settings, then tap Try again.'}
+            </p>
+          </Blocker>
+        </div>
       )}
       {(gps === 'denied' || gps === 'unavailable') && (
-        <Blocker title="Location is blocked" onRetry={() => setGpsAttempt((n) => n + 1)}>
-          <p>
-            {gps === 'denied'
-              ? 'We need your location so helpers can find the animal. Allow location access for this site in your browser settings, then tap Try again.'
-              : 'We could not get your location. Move to a spot with a better signal and make sure location is turned on in your device and browser settings, then tap Try again.'}
-          </p>
-        </Blocker>
+        <div className="report-body">
+          <Blocker title="Location is blocked" onRetry={() => setGpsAttempt((n) => n + 1)}>
+            <p>
+              {gps === 'denied'
+                ? 'We need your location so helpers can find the animal. Allow location access for this site in your browser settings, then tap Try again.'
+                : 'We could not get your location. Move to a spot with a better signal and make sure location is turned on in your device and browser settings, then tap Try again.'}
+            </p>
+          </Blocker>
+        </div>
       )}
 
       <form
+        className="report-form"
         hidden={blocked}
         noValidate
         onSubmit={(e) => {
@@ -269,109 +356,172 @@ export function ReportForm() {
           void submit();
         }}
       >
-        <section aria-labelledby="photos-h">
-          <h2 id="photos-h">Photos</h2>
-          <p className="hint">
-            Take at least one photo of the animal and one of the surroundings (up to {MAX_PHOTOS}). Photos come
-            straight from your camera.
-          </p>
-          <video
-            ref={videoRef}
-            className="viewfinder"
-            autoPlay
-            playsInline
-            muted
-            aria-label="Camera preview"
-            onLoadedData={() => setCamera((c) => (c === 'starting' ? 'ready' : c))}
-          />
-          <div className="row">
-            <button
-              type="button"
-              className="btn"
-              disabled={camera !== 'ready' || photos.length >= MAX_PHOTOS}
-              onClick={() => void capture('animal')}
-            >
-              Take photo of the animal
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={camera !== 'ready' || photos.length >= MAX_PHOTOS}
-              onClick={() => void capture('surroundings')}
-            >
-              Take photo of the surroundings
-            </button>
-          </div>
-          {captureError && <p className="error">{captureError}</p>}
-          <ul className="photos" aria-label="Photos taken">
-            {photos.map((p, i) => (
-              <li key={p.id} data-testid="photo">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={`${p.kind === 'animal' ? 'Animal' : 'Surroundings'} photo ${i + 1}`} />
-                <span>{p.kind === 'animal' ? 'Animal' : 'Surroundings'}</span>
-                <button type="button" className="link" onClick={() => removePhoto(p.id)}>
-                  Remove<span className="sr"> {p.kind} photo {i + 1}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {errors.photos && (
-            <p className="error" role="alert">
-              {errors.photos}
-            </p>
-          )}
-        </section>
-
-        <section aria-labelledby="details-h">
-          <h2 id="details-h">Details</h2>
-          <div className="field">
-            <label htmlFor="animalType">Animal type</label>
-            <input
-              id="animalType"
-              name="animalType"
-              list="animal-suggestions"
-              autoComplete="off"
-              required
-              aria-invalid={!!errors.animalType}
-              aria-describedby={errors.animalType ? 'animalType-err' : undefined}
-              value={animalType}
-              onChange={(e) => setAnimalType(e.target.value)}
-            />
-            <datalist id="animal-suggestions">
-              {ANIMAL_SUGGESTIONS.map((a) => (
-                <option key={a} value={a} />
+        <div className="report-body">
+          <fieldset className="field">
+            <legend>What is happening?</legend>
+            <div className="choices choices-3">
+              {NEED_ORDER.map((n) => (
+                <Choice
+                  key={n}
+                  name="need"
+                  value={n}
+                  label={NEED_LABELS[n]}
+                  checked={need === n}
+                  onChange={() => {
+                    setNeed(n);
+                    if (!urgentAllowed(n)) setUrgent(false);
+                  }}
+                />
               ))}
-            </datalist>
+            </div>
+          </fieldset>
+
+          <fieldset className="field" aria-describedby={errors.animalType ? 'animal-err' : undefined}>
+            <legend>Which animal?</legend>
+            <div className="choices choices-5">
+              {ANIMAL_TYPES.map((a) => (
+                <Choice
+                  key={a}
+                  name="animal"
+                  value={a}
+                  label={ANIMAL_LABELS[a]}
+                  checked={animal === a}
+                  onChange={() => {
+                    setAnimal(a);
+                    setErrors((e) => ({ ...e, animalType: undefined }));
+                  }}
+                />
+              ))}
+            </div>
+            {animal === 'other' && (
+              <div className="field-inline">
+                <label htmlFor="otherAnimal">Which animal? (optional)</label>
+                <input
+                  id="otherAnimal"
+                  maxLength={60}
+                  autoComplete="off"
+                  value={otherAnimal}
+                  onChange={(e) => setOtherAnimal(e.target.value)}
+                />
+              </div>
+            )}
             {errors.animalType && (
-              <p id="animalType-err" className="error" role="alert">
+              <p id="animal-err" className="error">
                 {errors.animalType}
               </p>
             )}
-          </div>
+          </fieldset>
+
           <div className="field">
-            <label htmlFor="need">What does it need?</label>
-            <select id="need" value={need} onChange={(e) => setNeed(e.target.value as NeedType)}>
-              {NEED_TYPES.map((n) => (
-                <option key={n} value={n}>
-                  {NEED_LABELS[n]}
-                </option>
-              ))}
-            </select>
+            <label className={`switch${urgentOk ? '' : ' is-disabled'}`}>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={urgent && urgentOk}
+                disabled={!urgentOk}
+                onChange={(e) => setUrgent(e.target.checked)}
+                aria-describedby="urgent-hint"
+              />
+              <span className="switch-track" aria-hidden="true" />
+              <span>Urgent</span>
+            </label>
+            <p id="urgent-hint" className="hint">
+              {urgentOk ? 'Bleeding or cannot move. Helpers are alerted as urgent.' : 'Lost animals are never urgent.'}
+            </p>
           </div>
+
           <div className="field">
-            <label htmlFor="description">Description</label>
+            <label htmlFor="description">Describe what you see</label>
             <textarea
               id="description"
-              rows={4}
+              rows={3}
               maxLength={MAX_DESCRIPTION}
-              aria-describedby="description-count"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
-            <p id="description-count" className="hint">
-              {description.length}/{MAX_DESCRIPTION}
-            </p>
           </div>
+
+          <div className="field">
+            <label htmlFor="landmark">Nearest landmark or directions</label>
+            <input
+              id="landmark"
+              maxLength={200}
+              autoComplete="off"
+              placeholder="Opposite the bus stop, behind the temple"
+              value={landmark}
+              onChange={(e) => setLandmark(e.target.value)}
+            />
+          </div>
+
+          <section className="location-status" aria-label="Your location" data-testid="location-status">
+            <svg className="pin-preview" viewBox="0 0 48 48" aria-hidden="true">
+              <rect width="48" height="48" rx="8" fill="#e6ecef" />
+              <path d="M0 30 Q16 22 28 32 T48 26" fill="none" stroke="#cbd2d9" strokeWidth="3" />
+              <path d="M24 38s-9-9.4-9-16a9 9 0 1 1 18 0c0 6.6-9 16-9 16z" fill="#b4441f" />
+              <circle cx="24" cy="22" r="3.2" fill="#fff" />
+            </svg>
+            <div>
+              <strong>Location</strong>
+              {gps === 'starting' || !location ? (
+                <p className="hint">Getting your location…</p>
+              ) : (
+                <p className="hint">
+                  Found: {location.lat.toFixed(5)}, {location.lng.toFixed(5)}
+                  {location.accuracy !== undefined && <> (about {Math.round(location.accuracy)} m)</>}. It is sent with
+                  your report.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section aria-labelledby="photos-h" className="photo-section">
+            <h3 id="photos-h">Photos</h3>
+            <p className="hint">
+              At least one of the animal and one of the surroundings (up to {MAX_PHOTOS}). Taken with your camera.
+            </p>
+            <video
+              ref={videoRef}
+              className="viewfinder"
+              autoPlay
+              playsInline
+              muted
+              aria-label="Camera preview"
+              onLoadedData={() => setCamera((c) => (c === 'starting' ? 'ready' : c))}
+            />
+            <div className="row">
+              <button
+                type="button"
+                className="btn"
+                disabled={camera !== 'ready' || photos.length >= MAX_PHOTOS}
+                onClick={() => void capture('animal')}
+              >
+                Take photo of the animal
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={camera !== 'ready' || photos.length >= MAX_PHOTOS}
+                onClick={() => void capture('surroundings')}
+              >
+                Take photo of the surroundings
+              </button>
+            </div>
+            {captureError && <p className="error">{captureError}</p>}
+            <ul className="photos" aria-label="Photos taken">
+              {photos.map((p, i) => (
+                <li key={p.id} data-testid="photo">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.url} alt={`${p.kind === 'animal' ? 'Animal' : 'Surroundings'} photo ${i + 1}`} />
+                  <span>{p.kind === 'animal' ? 'Animal' : 'Surroundings'}</span>
+                  <button type="button" className="link" onClick={() => removePhoto(p.id)}>
+                    Remove<span className="sr"> {p.kind} photo {i + 1}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {errors.photos && <p className="error">{errors.photos}</p>}
+          </section>
+
           <div className="field">
             <label htmlFor="contactPhone">Phone number (optional)</label>
             <input
@@ -384,29 +534,112 @@ export function ReportForm() {
               onChange={(e) => setContactPhone(e.target.value)}
             />
             <p id="phone-hint" className="hint">
-              Never shown publicly. Only seen by InnocentSoulz staff, so they can follow up on your report.
+              Only InnocentSoulz staff and a helper who responds can see this
             </p>
           </div>
-        </section>
 
-        <p className="hint">
-          {gps === 'starting' ? 'Getting your location…' : 'Location found. It will be sent with your report.'}
-        </p>
-        <Turnstile siteKey={turnstileSiteKey} onToken={setToken} resetCount={resetCount} />
+          <details className="more">
+            <summary>More details (optional)</summary>
+            <div className="more-body">
+              <div className="field" role="group" aria-labelledby="count-l">
+                <span id="count-l" className="label">
+                  Number of animals
+                </span>
+                <div className="stepper">
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label="Fewer animals"
+                    disabled={animalCount <= 1}
+                    onClick={() => setAnimalCount((n) => Math.max(1, n - 1))}
+                  >
+                    &minus;
+                  </button>
+                  <output aria-live="polite" data-testid="animal-count">
+                    {animalCount}
+                  </output>
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label="More animals"
+                    disabled={animalCount >= 99}
+                    onClick={() => setAnimalCount((n) => Math.min(99, n + 1))}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
 
-        {sendError && (
-          <div role="alert" className="error-box">
-            <p>{sendError}</p>
-            <button type="button" className="btn" disabled={sending || !token} onClick={() => void submit()}>
-              Try again
-            </button>
-          </div>
-        )}
-        {!blocked && (
-          <button type="submit" className="btn btn-primary btn-block" disabled={!canSubmit({ camera, gps, hasLocation: !!location, hasToken: !!token, sending })}>
+              <fieldset className="field">
+                <legend>Its condition</legend>
+                {CONDITIONS.map((c) => (
+                  <label key={c} className="check">
+                    <input type="checkbox" checked={condition.includes(c)} onChange={() => toggleCondition(c)} />
+                    <span>{CONDITION_LABELS[c]}</span>
+                  </label>
+                ))}
+              </fieldset>
+
+              <div className="field">
+                <label htmlFor="reporterName">Your name</label>
+                <input
+                  id="reporterName"
+                  maxLength={80}
+                  autoComplete="name"
+                  value={reporterName}
+                  onChange={(e) => setReporterName(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="stillThere">Is the animal still there?</label>
+                <select id="stillThere" value={stillThere} onChange={(e) => setStillThere(e.target.value)}>
+                  {TRISTATE.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="canStay">Can it stay there until help comes?</label>
+                <select id="canStay" value={canStay} onChange={(e) => setCanStay(e.target.value)}>
+                  {TRISTATE.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <Turnstile siteKey={turnstileSiteKey} onToken={setToken} resetCount={resetCount} />
+        </div>
+
+        <div className="report-footer">
+          {errorSummary.length > 0 && (
+            <p role="alert" className="error">
+              {errorSummary.join(' ')}
+            </p>
+          )}
+          {sendError && (
+            <div role="alert" className="error-box">
+              <p>{sendError}</p>
+              <button type="button" className="btn" disabled={sending || !token} onClick={() => void submit()}>
+                Try again
+              </button>
+            </div>
+          )}
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={!canSubmit({ camera, gps, hasLocation: !!location, hasToken: !!token, sending })}
+          >
             {sending ? 'Sending…' : 'Send report'}
           </button>
-        )}
+        </div>
       </form>
     </>
   );

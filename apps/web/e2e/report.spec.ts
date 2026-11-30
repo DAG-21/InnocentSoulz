@@ -3,26 +3,39 @@ import { withDb } from './db';
 
 const uniqueType = (base: string) => `${base}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+async function openModal(page: Page) {
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'New report' });
+  await expect(button).toHaveAttribute('data-ready', 'true'); // hydrated
+  await button.click();
+  await expect(page.getByRole('dialog', { name: 'New report' })).toBeVisible();
+}
+
+// "Other" plus a unique free-text animal keeps tests from merging into each other at the same spot.
 async function fillReport(page: Page, animalType: string) {
-  await page.goto('/report');
+  await openModal(page);
   await page.getByRole('button', { name: 'Take photo of the animal' }).click();
   await page.getByRole('button', { name: 'Take photo of the surroundings' }).click();
   await expect(page.getByTestId('photo')).toHaveCount(2);
-  await page.getByLabel('Animal type').fill(animalType);
-  await page.getByLabel('What does it need?').selectOption('injured');
-  await page.getByLabel('Description').fill('Limping badly near the bus stop');
+  await page.getByRole('radio', { name: 'Injured' }).check();
+  await page.getByRole('radio', { name: 'Other', exact: true }).last().check();
+  await page.getByLabel('Which animal? (optional)').fill(animalType);
+  await page.getByLabel('Describe what you see').fill('Limping badly near the bus stop');
   await expect(page.getByRole('button', { name: 'Send report' })).toBeEnabled();
 }
 
+const trackingLink = (page: Page) => page.getByTestId('tracking-link');
+
 const isCreate = (r: { url(): string; method(): string }) => r.url().endsWith('/create-blip') && r.method() === 'POST';
 
-test('reporter submits with camera photos and GPS and lands on the tracking page', async ({ page }) => {
+test('reporter submits with camera photos and GPS and gets the tracking link in the modal', async ({ page }) => {
   const type = uniqueType('Dog');
   await fillReport(page, type);
   const responsePromise = page.waitForResponse((r) => isCreate(r.request()));
   await page.getByRole('button', { name: 'Send report' }).click();
   const body = await (await responsePromise).json();
-  await expect(page).toHaveURL(new RegExp(`/track/${body.trackingToken}$`));
+  await expect(trackingLink(page)).toHaveAttribute('href', `/track/${body.trackingToken}`);
+  await expect(page.getByTestId('nearest-resources')).toBeVisible();
   const rows = await withDb(
     (sql) => sql`select animal_type, need, st_y(location::geometry) as lat, st_x(location::geometry) as lng,
                  (select count(*)::int from blip_photos p where p.blip_id = b.id) as photos
@@ -68,7 +81,7 @@ test('one tap on submit creates the blip with no confirmation step', async ({ pa
   page.on('request', (r) => isCreate(r) && requests.push(r.url()));
   await fillReport(page, uniqueType('Cat'));
   await page.getByRole('button', { name: 'Send report' }).click();
-  await expect(page).toHaveURL(/\/track\/.+/);
+  await expect(trackingLink(page)).toBeVisible();
   expect(requests).toHaveLength(1);
 });
 
@@ -77,7 +90,7 @@ test('a double tap creates one request', async ({ page }) => {
   page.on('request', (r) => isCreate(r) && requests.push(r.url()));
   await fillReport(page, uniqueType('Cow'));
   await page.getByRole('button', { name: 'Send report' }).dblclick();
-  await expect(page).toHaveURL(/\/track\/.+/);
+  await expect(trackingLink(page)).toBeVisible();
   expect(requests).toHaveLength(1);
 });
 
@@ -91,7 +104,7 @@ test('reporting the same animal type within the duplicate radius tells the repor
   await page.getByRole('button', { name: 'Send report' }).click();
   const firstBody = await (await first).json();
   expect(firstBody.merged).toBe(false);
-  await expect(page).toHaveURL(/\/track\/.+/);
+  await expect(trackingLink(page)).toBeVisible();
 
   const second = await context.newPage();
   await fillReport(second, type);
@@ -102,7 +115,7 @@ test('reporting the same animal type within the duplicate radius tells the repor
   expect(secondBody.blipId).toBe(firstBody.blipId);
   const notice = second.getByRole('status').filter({ hasText: 'already been reported' });
   await expect(notice).toBeVisible();
-  await expect(second).toHaveURL(/\/report$/);
+  await expect(second.getByRole('dialog')).toBeVisible();
   const link = notice.getByRole('link', { name: /view the existing report/i });
   await expect(link).toHaveAttribute('href', `/track/${secondBody.trackingToken}`);
   await link.click();
@@ -124,11 +137,11 @@ test('form shows an error and keeps entered data when the network fails, and ret
   await fillReport(page, type);
   await page.getByRole('button', { name: 'Send report' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'could not reach the server' })).toBeVisible();
-  await expect(page.getByLabel('Animal type')).toHaveValue(type);
-  await expect(page.getByLabel('Description')).toHaveValue('Limping badly near the bus stop');
+  await expect(page.getByLabel('Which animal? (optional)')).toHaveValue(type);
+  await expect(page.getByLabel('Describe what you see')).toHaveValue('Limping badly near the bus stop');
   await expect(page.getByTestId('photo')).toHaveCount(2);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page).toHaveURL(/\/track\/.+/);
+  await expect(trackingLink(page)).toBeVisible();
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
 });
@@ -137,7 +150,7 @@ test('the camera is switched off after a merged (already reported) response', as
   const type = uniqueType('Hen');
   await fillReport(page, type);
   await page.getByRole('button', { name: 'Send report' }).click();
-  await expect(page).toHaveURL(/\/track\/.+/);
+  await expect(trackingLink(page)).toBeVisible();
 
   const second = await context.newPage();
   await second.addInitScript(() => {
@@ -193,7 +206,7 @@ test.describe('no helper in range', () => {
           { timeout: 20_000 },
         )
         .toEqual(['no_helper_in_range']);
-      await expect(page).toHaveURL(new RegExp(`/track/${body.trackingToken}$`));
+      await page.goto(`/track/${body.trackingToken}`);
       await expect(page.getByTestId('track-status')).toContainText(/could not reach a nearby helper/i);
       await expect(page.getByTestId('track-status')).toContainText(/staff have been notified/i);
     } finally {
