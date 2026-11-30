@@ -44,9 +44,14 @@ export async function handleNotifyHelpers(request: Request, deps: Deps): Promise
   const { blipId } = parsed.data;
 
   try {
-    const [blip] = await deps.sql<{ animal_type: string; need: string }[]>`
-      select animal_type, need from blips where id = ${blipId}`;
+    const [blip] = await deps.sql<
+      { animal_type: string; need: string; urgent: boolean; landmark: string | null }[]
+    >`select animal_type, need, urgent, landmark from blips where id = ${blipId}`;
     if (!blip) return json(404, { error: 'blip not found' });
+    // Never includes the reporter's phone or name.
+    const title = `${blip.urgent ? 'URGENT: ' : ''}Animal needs help nearby`;
+    const landmark = blip.landmark?.trim();
+    const body = `${blip.animal_type} (${blip.need}) reported near you${landmark ? `, near ${landmark}` : ''}`;
 
     const tokens = await deps.sql<{ token: string }[]>`
       select distinct t.token
@@ -65,8 +70,8 @@ export async function handleNotifyHelpers(request: Request, deps: Deps): Promise
 
     const messages = tokens.map(({ token }) => ({
       to: token,
-      title: 'Animal needs help nearby',
-      body: `${blip.animal_type} (${blip.need}) reported near you`,
+      title,
+      body,
       data: { blipId },
     }));
 

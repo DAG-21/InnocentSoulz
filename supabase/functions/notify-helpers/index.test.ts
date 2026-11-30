@@ -172,3 +172,26 @@ describe('notify-helpers', () => {
     expect((await handleNotifyHelpers(req({ blipId: 'cccccccc-0000-0000-0000-0000000000ff' }), deps())).status).toBe(404);
   });
 });
+
+describe('notify-helpers copy', () => {
+  it('prefixes URGENT and names the landmark, without phone or name', async () => {
+    await sql`update blips set urgent = true, landmark = 'blue gate', contact_phone = '+919999999999',
+      reporter_name = 'Asha' where id = ${BLIP}`;
+    await addTokens([H1, 'ExpoPushToken[a1]']);
+    await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    const m = calls.flat()[0];
+    expect(m.title).toMatch(/^URGENT/);
+    expect(m.body).toContain('blue gate');
+    const all = JSON.stringify(calls);
+    expect(all).not.toContain('+919999999999');
+    expect(all).not.toContain('Asha');
+  });
+
+  it('keeps the plain copy for a non-urgent blip without landmark', async () => {
+    await addTokens([H1, 'ExpoPushToken[a1]']);
+    await handleNotifyHelpers(req({ blipId: BLIP }), deps());
+    const m = calls.flat()[0];
+    expect(m.title).toBe('Animal needs help nearby');
+    expect(m.body).toBe('dog (injured) reported near you');
+  });
+});

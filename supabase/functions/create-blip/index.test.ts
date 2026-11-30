@@ -447,3 +447,128 @@ describe('cors', () => {
     expect(get.headers.get('access-control-allow-origin')).toBe('https://innocentsoulz.example');
   });
 });
+
+describe('create-blip map-first fields', () => {
+  const full = (extra: Record<string, unknown> = {}, k = key()) => ({
+    lat: 12.97,
+    lng: 77.59,
+    animalType: 'dog',
+    need: 'injured',
+    description: 'hurt leg',
+    contactPhone: '+911234567890',
+    photoPaths: ['animal1'],
+    idempotencyKey: k,
+    turnstileToken: 'tok',
+    ...extra,
+  });
+
+  it('persists every new field', async () => {
+    const res = await handleCreateBlip(
+      req({
+        payload: full({
+          urgent: true,
+          animalCount: 3,
+          condition: ['conscious', 'can_move'],
+          landmark: 'blue gate',
+          reporterName: 'Asha',
+          stillThere: true,
+          canStay: false,
+        }),
+      }),
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    const [row] = await sql`select urgent, animal_count, condition, landmark, reporter_name, still_there, can_stay
+      from blips where id = ${body.blipId as string}`;
+    expect({ ...row }).toEqual({
+      urgent: true,
+      animal_count: 3,
+      condition: ['conscious', 'can_move'],
+      landmark: 'blue gate',
+      reporter_name: 'Asha',
+      still_there: true,
+      can_stay: false,
+    });
+  });
+
+  it('a minimal payload gets the defaults', async () => {
+    const body = await json(await handleCreateBlip(req(), deps()));
+    const [row] = await sql`select urgent, animal_count, condition, landmark, reporter_name, still_there, can_stay
+      from blips where id = ${body.blipId as string}`;
+    expect({ ...row }).toEqual({
+      urgent: false,
+      animal_count: 1,
+      condition: [],
+      landmark: null,
+      reporter_name: null,
+      still_there: null,
+      can_stay: null,
+    });
+  });
+
+  it('an urgent duplicate upgrades the existing blip and never downgrades it', async () => {
+    const first = await json(await handleCreateBlip(req({ payload: full() }), deps()));
+    const second = await json(await handleCreateBlip(req({ payload: full({ urgent: true }) }), deps()));
+    expect(second.merged).toBe(true);
+    expect(second.blipId).toBe(first.blipId);
+    const [a] = await sql`select urgent from blips where id = ${first.blipId as string}`;
+    expect(a.urgent).toBe(true);
+    await handleCreateBlip(req({ payload: full({ urgent: false }) }), deps());
+    const [b] = await sql`select urgent from blips where id = ${first.blipId as string}`;
+    expect(b.urgent).toBe(true);
+  });
+
+  it('lost creates a blip, never notifies and raises one lost_animal_report alert', async () => {
+    const d = deps();
+    const scheduled: Promise<unknown>[] = [];
+    d.schedule = (p) => void scheduled.push(p);
+    const res = await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), d);
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.merged).toBe(false);
+    expect(notified).toEqual([]);
+    expect(scheduled).toHaveLength(0);
+    const alerts = await sql`select kind from admin_alerts where blip_id = ${body.blipId as string}`;
+    expect(alerts.map((a) => a.kind)).toEqual(['lost_animal_report']);
+    // replay of the same key neither duplicates the blip nor the alert
+    const again = await handleCreateBlip(req({ payload: full({ need: 'lost' }, key()) }), d);
+    expect((await json(again)).merged).toBe(false);
+  });
+
+  it('the alert is idempotent per blip (unique index)', async () => {
+    const body = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));
+    await sql`insert into admin_alerts (blip_id, kind) values (${body.blipId as string}, 'lost_animal_report')
+      on conflict do nothing`;
+    const rows = await sql`select 1 from admin_alerts where blip_id = ${body.blipId as string}
+      and kind = 'lost_animal_report'`;
+    expect(rows).toHaveLength(1);
+  });
+
+  it('two lost reports at the same spot do not merge', async () => {
+    const a = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));
+    const b = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));
+    expect(b.merged).toBe(false);
+    expect(b.blipId).not.toBe(a.blipId);
+    expect(await sql`select 1 from blips`).toHaveLength(2);
+  });
+
+  it('a lost report neither merges into nor is merged into another blip', async () => {
+    const found = await json(await handleCreateBlip(req({ payload: full() }), deps()));
+    const lost = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));
+    expect(lost.merged).toBe(false);
+    expect(lost.blipId).not.toBe(found.blipId);
+    const later = await json(await handleCreateBlip(req({ payload: full() }), deps()));
+    expect(later.merged).toBe(true);
+    expect(later.blipId).toBe(found.blipId);
+    const [row] = await sql`select report_count from blips where id = ${lost.blipId as string}`;
+    expect(row.report_count).toBe(1);
+  });
+
+  it('a lost blip is not merged into by a later non-lost report', async () => {
+    const lost = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));
+    const next = await json(await handleCreateBlip(req({ payload: full() }), deps()));
+    expect(next.merged).toBe(false);
+    expect(next.blipId).not.toBe(lost.blipId);
+  });
+});
