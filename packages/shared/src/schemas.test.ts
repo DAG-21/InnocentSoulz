@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createBlipInputSchema } from './schemas';
-import { DEFAULT_ALERT_RADIUS_M } from './constants';
+import { DEFAULT_ALERT_RADIUS_M, LIVE_HELPER_TTL_MINUTES } from './constants';
 
 const valid = {
   lat: 12.97,
@@ -72,5 +72,8 @@ describe('createBlipInputSchema map-first fields', () => {
 describe('constants', () => {
   it('DEFAULT_ALERT_RADIUS_M equals 3000', () => {
     expect(DEFAULT_ALERT_RADIUS_M).toBe(3000);
+  });
+  it('LIVE_HELPER_TTL_MINUTES equals 15 (matches interval in migration 0014)', () => {
+    expect(LIVE_HELPER_TTL_MINUTES).toBe(15);
   });
 });

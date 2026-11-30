@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(36);
 
 insert into auth.users (id, instance_id, aud, role, email) values
   ('c1000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'm1@example.com'),
@@ -69,10 +69,17 @@ update helper_live_locations set updated_at = now() - interval '20 minutes' wher
 set local role anon;
 select is((select count(*)::int from public_live_helpers), 0, 'a 20 minute old row is not shown');
 reset role;
+update helper_live_locations set updated_at = now() - interval '14 minutes' where helper_id = 'c1000000-0000-0000-0000-000000000001';
+set local role anon;
+select is((select count(*)::int from public_live_helpers), 1, 'a 14 minute old row is still shown');
+reset role;
 
 -- (f) stop sharing
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select throws_ok($$select share_live_location(91, 72.8)$$, '22023', 'invalid coordinates', 'lat 91 is rejected');
+select throws_ok($$select share_live_location(19.0, 181)$$, '22023', 'invalid coordinates', 'lng 181 is rejected');
+select throws_ok($$select share_live_location(null, null)$$, '22023', 'invalid coordinates', 'null coordinates are rejected');
 select lives_ok($$select stop_sharing_location()$$, 'helper stops sharing');
 reset role;
 select is((select count(*)::int from helper_live_locations where helper_id = 'c1000000-0000-0000-0000-000000000001'), 0, 'stop removes the row');
