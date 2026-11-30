@@ -346,9 +346,9 @@ test('a server action called by a non-admin session is refused', async ({ page }
 test('admin lists lost blips with the new fields and labels the new alert kinds', async ({ page }) => {
   const id = randomUUID();
   await withDb(
-    (sql) => sql`insert into blips (id, location, animal_type, need, description, contact_phone, reporter_name, urgent, animal_count, condition, landmark)
+    (sql) => sql`insert into blips (id, location, animal_type, need, description, contact_phone, reporter_name, urgent, animal_count, condition, landmark, still_there)
                  values (${id}, st_setsrid(st_makepoint(72.95, 19.2), 4326)::geography, 'e2eadmin-lost', 'lost', 'brown collar', '+15550777',
-                         'Asha Reporter', true, 2, ${['can_move', 'aggressive_or_scared']}, 'Opposite the blue gate')`,
+                         'Asha Reporter', true, 2, ${['can_move', 'aggressive_or_scared']}, 'Opposite the blue gate', true)`,
   );
   const lostAlert = randomUUID();
   const missedAlert = randomUUID();
@@ -364,6 +364,8 @@ test('admin lists lost blips with the new fields and labels the new alert kinds'
   await expect(row).toContainText('2 animals');
   await expect(row).toContainText('Can move, Aggressive or scared');
   await expect(row).toContainText('Landmark: Opposite the blue gate');
+  await expect(row).toContainText('Still there: yes');
+  await expect(row).toContainText('Can stay until help comes: unknown');
   await expect(row).toContainText('Asha Reporter');
   await expect(row).toContainText('+15550777');
 

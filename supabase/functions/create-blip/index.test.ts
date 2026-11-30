@@ -545,6 +545,27 @@ describe('create-blip map-first fields', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('a lost report is stored with urgent = false even when the client sends urgent', async () => {
+    const body = await json(await handleCreateBlip(req({ payload: full({ need: 'lost', urgent: true }) }), deps()));
+    const [row] = await sql`select urgent from blips where id = ${body.blipId as string}`;
+    expect(row.urgent).toBe(false);
+  });
+
+  it('a merged phone is adopted together with its reporter name, never mixing pairs', async () => {
+    const pairOf = async () => (await sql`select contact_phone, reporter_name from blips`)[0];
+    const noPhone = full({ reporterName: 'Asha' });
+    delete (noPhone as Record<string, unknown>).contactPhone;
+    await handleCreateBlip(req({ payload: noPhone }), deps());
+    expect(await pairOf()).toMatchObject({ contact_phone: null, reporter_name: 'Asha' });
+    const second = await json(
+      await handleCreateBlip(req({ payload: full({ contactPhone: '+911111111111', reporterName: 'Bo' }) }), deps()),
+    );
+    expect(second.merged).toBe(true);
+    expect(await pairOf()).toMatchObject({ contact_phone: '+911111111111', reporter_name: 'Bo' });
+    await handleCreateBlip(req({ payload: full({ contactPhone: '+922222222222', reporterName: 'Cy' }) }), deps());
+    expect(await pairOf()).toMatchObject({ contact_phone: '+911111111111', reporter_name: 'Bo' });
+  });
+
   it('two lost reports at the same spot do not merge', async () => {
     const a = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));
     const b = await json(await handleCreateBlip(req({ payload: full({ need: 'lost' }) }), deps()));

@@ -11,9 +11,7 @@ export default function MapScreen() {
         <h1>InnocentSoulz</h1>
       </header>
       <noscript>
-        <a className="btn btn-primary noscript-report" href="/report">
-          Report an animal
-        </a>
+        <p className="noscript-report">Reporting needs JavaScript, a camera and location access.</p>
       </noscript>
       <div id="new-report-slot" className="new-report-slot">
         <NewReportButton />

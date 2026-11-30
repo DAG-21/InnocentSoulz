@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertKindLabel, conditionLabels, needLabel } from './labels';
+import { alertKindLabel, conditionLabels, needLabel, yesNoUnknown } from './labels';
 
 describe('admin labels', () => {
   it('labels every alert kind, including lost_animal_report and no_helper_reached', () => {
@@ -13,6 +13,13 @@ describe('admin labels', () => {
     expect(needLabel('lost')).toBe('Lost animal');
     expect(needLabel('injured')).toBe('Injured');
     expect(needLabel('weird')).toBe('weird');
+  });
+
+  it('renders a tri-state answer, null as unknown', () => {
+    expect(yesNoUnknown(true)).toBe('yes');
+    expect(yesNoUnknown(false)).toBe('no');
+    expect(yesNoUnknown(null)).toBe('unknown');
+    expect(yesNoUnknown(undefined)).toBe('unknown');
   });
 
   it('humanises conditions', () => {

@@ -19,6 +19,11 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   const [confirming, setConfirming] = useState(false);
+  // While a send is in flight the form must stay mounted: unmounting would lose the tracking link, and a report
+  // lost that way gets resent as a duplicate. Close, Esc and Discard are all unavailable until it settles.
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  sendingRef.current = sending;
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -39,8 +44,14 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
     if (confirming) keepRef.current?.focus();
   }, [confirming]);
 
+  // The confirm is about a draft that no longer exists once a send starts or completes (success view is not dirty).
+  useEffect(() => {
+    if (sending || !dirty) setConfirming(false);
+  }, [sending, dirty]);
+
   /** Close, or ask first when the draft has anything in it. */
   const requestClose = useCallback(() => {
+    if (sendingRef.current) return;
     if (dirtyRef.current) setConfirming(true);
     else onCloseRef.current();
   }, []);
@@ -128,11 +139,11 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
         <div className="report-inner" inert={confirming}>
           <header className="report-head">
             <h2 id="report-title">New report</h2>
-            <button type="button" className="btn report-close" onClick={requestClose}>
+            <button type="button" className="btn report-close" onClick={requestClose} disabled={sending}>
               Close
             </button>
           </header>
-          <ReportForm onDirtyChange={setDirty} />
+          <ReportForm onDirtyChange={setDirty} onSendingChange={setSending} />
         </div>
         {confirming && (
           <div className="report-confirm" role="alertdialog" aria-modal="true" aria-labelledby="discard-title">
@@ -143,7 +154,7 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
                 <button ref={keepRef} type="button" className="btn btn-primary" onClick={keepEditing}>
                   Keep editing
                 </button>
-                <button type="button" className="btn" onClick={() => onCloseRef.current()}>
+                <button type="button" className="btn" disabled={sending} onClick={() => onCloseRef.current()}>
                   Discard
                 </button>
               </div>

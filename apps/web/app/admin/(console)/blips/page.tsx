@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireAdmin } from '../../../../lib/admin/auth';
 import { formatCoords, formatWhen, noticeFor } from '../../../../lib/admin/format';
-import { conditionLabels, needLabel } from '../../../../lib/admin/labels';
+import { conditionLabels, needLabel, yesNoUnknown } from '../../../../lib/admin/labels';
 import { photoPublicUrl } from '../../../../lib/map';
 import { removeBlip } from '../../actions';
 
@@ -29,6 +29,8 @@ interface AdminBlip {
   condition: string[];
   landmark: string | null;
   reporter_name: string | null;
+  still_there: boolean | null;
+  can_stay: boolean | null;
 }
 
 const FILTERS = [
@@ -126,6 +128,8 @@ export default async function AdminBlipsPage({
                       {b.condition.length ? `, ${conditionLabels(b.condition).join(', ')}` : ''}
                     </div>
                     {b.landmark ? <div className="hint">Landmark: {b.landmark}</div> : null}
+                    <div className="hint">Still there: {yesNoUnknown(b.still_there)}</div>
+                    <div className="hint">Can stay until help comes: {yesNoUnknown(b.can_stay)}</div>
                     {b.description ? <div className="hint">{b.description}</div> : null}
                   </th>
                   <td>

@@ -165,6 +165,39 @@ test('a minimal report (kind, animal, two photos) succeeds and shows the trackin
   }
 });
 
+test('while a send is in flight Close, Esc and Discard cannot unmount the form, and it settles on the success view', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname.endsWith('/create-blip'),
+    async (route) => {
+      if (route.request().method() === 'POST') await gate;
+      await route.continue();
+    },
+  );
+  const dialog = await openModal(page);
+  await takePhotos(page);
+  await dialog.getByRole('radio', { name: 'Bird' }).check();
+  const response = page.waitForResponse((r) => isCreate(r.request()));
+  await dialog.getByRole('button', { name: 'Send report' }).click();
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  release();
+  const body = await (await response).json();
+  try {
+    await expect(dialog.getByTestId('tracking-link')).toHaveAttribute('href', `/track/${body.trackingToken}`);
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await withDb((sql) => sql`delete from blips where id = ${body.blipId}`);
+  }
+});
+
 test('every optional field is stored when filled in', async ({ page }) => {
   const type = unique('Hare');
   const dialog = await openModal(page);

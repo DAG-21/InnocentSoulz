@@ -89,7 +89,10 @@ function Blocker({ title, children, onRetry }: { title: string; children: React.
   );
 }
 
-export function ReportForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
+export function ReportForm({
+  onDirtyChange,
+  onSendingChange,
+}: { onDirtyChange?: (dirty: boolean) => void; onSendingChange?: (sending: boolean) => void } = {}) {
   const turnstileSiteKey = resolveTurnstileSiteKey(process.env.NEXT_PUBLIC_TURNSTILE_SITEKEY, process.env.NODE_ENV);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
@@ -149,6 +152,14 @@ export function ReportForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
   useEffect(() => {
     onDirtyRef.current?.(dirty);
   }, [dirty]);
+
+  // True only while the request is in flight (`sending` stays set after a success, when nothing is pending).
+  const busy = sending && !done && !existing;
+  const onSendingRef = useRef(onSendingChange);
+  onSendingRef.current = onSendingChange;
+  useEffect(() => {
+    onSendingRef.current?.(busy);
+  }, [busy]);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());

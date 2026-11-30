@@ -24,3 +24,4 @@ const CONDITION_LABELS: Record<string, string> = {
 export const alertKindLabel = (kind: string): string => ALERT_KIND_LABELS[kind] ?? kind;
 export const needLabel = (need: string): string => NEED_LABELS[need] ?? need;
 export const conditionLabels = (c: string[] | null | undefined): string[] => (c ?? []).map((x) => CONDITION_LABELS[x] ?? x);
+export const yesNoUnknown = (v: boolean | null | undefined): string => (v === true ? 'yes' : v === false ? 'no' : 'unknown');

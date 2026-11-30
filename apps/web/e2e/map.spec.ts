@@ -169,8 +169,12 @@ test('home page HTML contains the page title without running JavaScript', async 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle(/InnocentSoulz/);
     await expect(page.getByRole('heading', { level: 1, name: 'InnocentSoulz' })).toBeVisible();
-    // No-JS route to the report page (the New report button needs JavaScript); /report redirects to the modal.
-    await expect(page.getByRole('link', { name: 'Report an animal' })).toHaveAttribute('href', '/report');
+    // Reporting needs JavaScript (camera, location): say so in plain text instead of a link that loops back here.
+    // getByText skips <noscript> content, so match the element by class and read its text directly.
+    const note = page.locator('p.noscript-report');
+    await expect(note).toBeVisible();
+    expect(await note.evaluate((el) => el.textContent)).toBe('Reporting needs JavaScript, a camera and location access.');
+    await expect(page.getByRole('link', { name: 'Report an animal' })).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -265,8 +269,6 @@ test('nearest resources show a friendly message when the directory is empty', as
 });
 
 // ---------------------------------------------------------------- map-first home page
-
-const SHOTS = 'C:/Dhiren/Projects/innocentSoulz/.superpowers/sdd/2026-11-30-map-first-ui';
 
 async function seedResource(name: string, type = 'clinic') {
   const { lat, lng } = nextSpot();
@@ -430,7 +432,6 @@ for (const [width, height] of [
       });
       expect(gutters.left).toBeGreaterThanOrEqual(16);
       expect(gutters.right).toBeGreaterThanOrEqual(16);
-      await page.screenshot({ path: `${SHOTS}/home-${width}.png` });
 
       await page.getByRole('button', { name: 'Legend', exact: true }).click();
       expect(await noHorizontalScroll(page)).toBe(true);
@@ -438,7 +439,6 @@ for (const [width, height] of [
       await marker(page, urgent).click();
       await expect(page.getByTestId('blip-details')).toBeVisible();
       expect(await noHorizontalScroll(page)).toBe(true);
-      await page.screenshot({ path: `${SHOTS}/home-${width}-card.png` });
     } finally {
       await withDb((sql) => sql`delete from resources where name = ${name}`);
       await deleteHelper(helperId);

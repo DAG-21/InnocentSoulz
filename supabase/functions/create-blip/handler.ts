@@ -200,6 +200,8 @@ async function store(
       await tx`update blips set report_count = report_count + 1,
                tracking_token_hashes = array_append(tracking_token_hashes, ${tokenHash}),
                urgent = urgent or ${input.urgent ?? false},
+               reporter_name = case when nullif(contact_phone, '') is null and ${input.contactPhone || null}::text is not null
+                                    then ${input.reporterName ?? null}::text else reporter_name end,
                contact_phone = coalesce(nullif(contact_phone, ''), ${input.contactPhone || null})
                where id = ${blipId}`;
     } else {
@@ -209,7 +211,7 @@ async function store(
                            landmark, reporter_name, still_there, can_stay)
         values (${crypto.randomUUID()}, ${point}, ${input.animalType.trim()}, ${input.need},
                 ${input.description}, ${input.contactPhone ?? null}, ${[tokenHash]}::text[],
-                ${input.idempotencyKey}, ${input.urgent ?? false}, ${input.animalCount},
+                ${input.idempotencyKey}, ${isLost ? false : (input.urgent ?? false)}, ${input.animalCount},
                 ${input.condition ?? []}::text[], ${input.landmark ?? null}, ${input.reporterName ?? null},
                 ${input.stillThere ?? null}, ${input.canStay ?? null})
         on conflict (idempotency_key) do nothing
