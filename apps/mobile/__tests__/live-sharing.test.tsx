@@ -102,6 +102,47 @@ describe('live sharing library', () => {
     expect(shareCalls()).toHaveLength(3); // stopped: nothing resumes
   });
 
+  it('a position that resolves after stop is not published', async () => {
+    jest.useFakeTimers();
+    await startLiveSharing(fake.client);
+    let resolvePos!: (v: any) => void;
+    L.getCurrentPositionAsync.mockReturnValue(new Promise((r) => (resolvePos = r)));
+    await act(() => jest.advanceTimersByTimeAsync(60_000)); // tick now waiting on the position
+    await stopLiveSharing(fake.client);
+    await act(async () => resolvePos({ coords: { latitude: 9, longitude: 9 } }));
+    expect(shareCalls()).toHaveLength(1);
+    expect(fake.state.live.has('user-seed')).toBe(false);
+  });
+
+  it('stopping during the first send leaves no timer, nothing published, and reports cancelled', async () => {
+    jest.useFakeTimers();
+    let resolvePos!: (v: any) => void;
+    L.getCurrentPositionAsync.mockReturnValue(new Promise((r) => (resolvePos = r)));
+    const started = startLiveSharing(fake.client);
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await stopLiveSharing(fake.client);
+    await act(async () => resolvePos({ coords: { latitude: 9, longitude: 9 } }));
+    expect(await started).toEqual({ ok: false, reason: 'cancelled' });
+    expect(isLiveSharing()).toBe(false);
+    await act(() => jest.advanceTimersByTimeAsync(180_000)); // no timer was installed
+    expect(shareCalls()).toHaveLength(0);
+    expect(fake.state.live.has('user-seed')).toBe(false);
+  });
+
+  it('an unannounced SIGNED_OUT halts local sharing', async () => {
+    jest.useFakeTimers();
+    await renderRouter('./app', { initialUrl: '/profile' });
+    await screen.findByDisplayValue('Paws Clinic');
+    await startLiveSharing(fake.client);
+    await act(async () => {
+      fake.state.session = null;
+      fake.state.listeners.forEach((l) => l('SIGNED_OUT', null));
+    });
+    expect(isLiveSharing()).toBe(false);
+    await act(() => jest.advanceTimersByTimeAsync(120_000));
+    expect(shareCalls()).toHaveLength(1);
+  });
+
   it('stopLiveSharing clears the timer and removes the row', async () => {
     jest.useFakeTimers();
     await startLiveSharing(fake.client);
@@ -142,6 +183,18 @@ describe('profile switch', () => {
     await waitFor(() => expect(fake.state.live.has('user-seed')).toBe(true));
     await fireEvent(sw(), 'valueChange', false);
     await waitFor(() => expect(fake.state.live.has('user-seed')).toBe(false));
+  });
+
+  it('toggling off during the first send ends with the switch off', async () => {
+    let resolvePos!: (v: any) => void;
+    L.getCurrentPositionAsync.mockReturnValue(new Promise((r) => (resolvePos = r)));
+    await openProfile();
+    await fireEvent(sw(), 'valueChange', true);
+    await fireEvent(sw(), 'valueChange', false);
+    await act(async () => resolvePos({ coords: { latitude: 9, longitude: 9 } }));
+    await waitFor(() => expect(sw().props.value).toBe(false));
+    expect(isLiveSharing()).toBe(false);
+    expect(fake.state.live.size).toBe(0);
   });
 
   it('a denied permission leaves it off with an explanation', async () => {
@@ -195,6 +248,17 @@ describe('blip detail', () => {
     expect(screen.getByText(/can move/i)).toBeOnTheScreen();
     expect(screen.queryByText(/\+91 99999 11111/)).toBeNull();
     expect(screen.queryByText(/Asha/)).toBeNull();
+    expect(JSON.stringify(screen.toJSON())).not.toContain(String.fromCharCode(0xfffd));
+  });
+
+  it('hides the call link when the phone has no digits', async () => {
+    seed();
+    fake.state.contacts[BLIP] = { contact_phone: 'n/a', reporter_name: 'Asha' };
+    await renderRouter('./app', { initialUrl: `/blip/${BLIP}` });
+    await screen.findByText(/Near the blue gate/);
+    await fireEvent.press(screen.getByRole('button', { name: "I'm on it" }));
+    await screen.findByText(/Asha/);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('shows the reporter name and a tap-to-call phone only after claiming', async () => {

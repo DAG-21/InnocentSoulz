@@ -39,6 +39,7 @@ export default function Profile() {
     try {
       const r = await startLiveSharing(client);
       if (r.ok) setSharing(true);
+      else if (r.reason === 'cancelled') setSharing(false);
       else {
         setSharing(false);
         setShareNote(

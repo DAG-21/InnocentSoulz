@@ -61,10 +61,12 @@ export async function captureCurrentLocation(timeoutMs = LOCATION_TIMEOUT_MS): P
 
 export const LIVE_SHARE_INTERVAL_MS = 60_000;
 
-export type LiveSharingResult = { ok: true } | { ok: false; reason: 'permission_denied' | 'not_helper' };
+export type LiveSharingResult = { ok: true } | { ok: false; reason: 'permission_denied' | 'not_helper' | 'cancelled' };
 
 // Opt-in, foreground-only sharing. Nothing here is persisted: a fresh app launch is always off.
-let live: { client: SupabaseClient; timer: ReturnType<typeof setInterval> | null; sub: { remove: () => void } } | null = null;
+// Every start gets its own state object; a send only publishes while its state is still `live`.
+type LiveState = { client: SupabaseClient; timer: ReturnType<typeof setInterval> | null; sub: { remove: () => void } };
+let live: LiveState | null = null;
 
 export const isLiveSharing = (): boolean => live !== null;
 
@@ -72,56 +74,26 @@ async function resolveClient(client?: SupabaseClient): Promise<SupabaseClient> {
   return client ?? (await import('./supabase')).supabase;
 }
 
-async function sendOnce(client: SupabaseClient): Promise<void> {
+/** Read a position and publish it, unless sharing was stopped (or restarted) while we waited. */
+async function sendOnce(state: LiveState): Promise<void> {
   const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-  await sendLivePosition(client, pos.coords.latitude, pos.coords.longitude);
+  if (live !== state) return;
+  await sendLivePosition(state.client, pos.coords.latitude, pos.coords.longitude);
 }
 
-function startTimer(state: NonNullable<typeof live>) {
+function startTimer(state: LiveState) {
   if (state.timer) return;
   state.timer = setInterval(() => {
-    sendOnce(state.client).catch((e) => console.warn('live location update failed', e instanceof Error ? e.message : e));
+    sendOnce(state).catch((e) => console.warn('live location update failed', e instanceof Error ? e.message : e));
   }, LIVE_SHARE_INTERVAL_MS);
 }
 
-function stopTimer(state: NonNullable<typeof live>) {
+function stopTimer(state: LiveState) {
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
 }
 
-/**
- * Ask for foreground permission, send the position now, then every 60 s while the app is active.
- * Pauses when the app backgrounds and resumes (with an immediate send) on foreground while still on.
- * Never affects alert targeting, which stays on the helper's base location.
- */
-export async function startLiveSharing(client?: SupabaseClient): Promise<LiveSharingResult> {
-  const c = await resolveClient(client);
-  const perm = await Location.requestForegroundPermissionsAsync();
-  if (perm.status !== 'granted') return { ok: false, reason: 'permission_denied' };
-  try {
-    await sendOnce(c);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : '';
-    if (/only helpers/i.test(msg)) return { ok: false, reason: 'not_helper' };
-    throw e;
-  }
-  if (live) await stopLocal();
-  const state: NonNullable<typeof live> = { client: c, timer: null, sub: { remove: () => {} } };
-  live = state;
-  state.sub = AppState.addEventListener('change', (next) => {
-    if (live !== state) return;
-    if (next === 'active') {
-      sendOnce(c).catch(() => {});
-      startTimer(state);
-    } else {
-      stopTimer(state);
-    }
-  });
-  if (AppState.currentState === 'active') startTimer(state);
-  return { ok: true };
-}
-
-async function stopLocal() {
+function stopLocal(): LiveState | null {
   const state = live;
   live = null;
   if (state) {
@@ -131,9 +103,50 @@ async function stopLocal() {
   return state;
 }
 
+/**
+ * Ask for foreground permission, send the position now, then every 60 s while the app is active.
+ * Pauses when the app backgrounds and resumes (with an immediate send) on foreground while still on.
+ * Never affects alert targeting, which stays on the helper's base location.
+ * `{ ok: false, reason: 'cancelled' }` means it was stopped while starting; treat as off.
+ */
+export async function startLiveSharing(client?: SupabaseClient): Promise<LiveSharingResult> {
+  const c = await resolveClient(client);
+  const perm = await Location.requestForegroundPermissionsAsync();
+  if (perm.status !== 'granted') return { ok: false, reason: 'permission_denied' };
+  stopLocal();
+  // Registered before the first await so a stop during the first send cancels it.
+  const state: LiveState = { client: c, timer: null, sub: { remove: () => {} } };
+  live = state;
+  state.sub = AppState.addEventListener('change', (next) => {
+    if (live !== state) return;
+    if (next === 'active') {
+      sendOnce(state).catch(() => {});
+      startTimer(state);
+    } else {
+      stopTimer(state);
+    }
+  });
+  try {
+    await sendOnce(state);
+  } catch (e) {
+    if (live === state) stopLocal();
+    const msg = e instanceof Error ? e.message : '';
+    if (/only helpers/i.test(msg)) return { ok: false, reason: 'not_helper' };
+    throw e;
+  }
+  if (live !== state) return { ok: false, reason: 'cancelled' };
+  if (AppState.currentState === 'active') startTimer(state);
+  return { ok: true };
+}
+
+/** Drop the timer and listener without any network call (the session is already gone). */
+export function haltLiveSharingLocally(): void {
+  stopLocal();
+}
+
 /** Stop sharing: clear the timer and listener, then remove the row (best effort when offline). */
 export async function stopLiveSharing(client?: SupabaseClient): Promise<void> {
-  const state = await stopLocal();
+  const state = stopLocal();
   if (!state && !client) return;
   try {
     await stopSharingPosition(client ?? state!.client);

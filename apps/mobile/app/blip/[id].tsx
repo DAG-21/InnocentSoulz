@@ -134,14 +134,14 @@ export default function BlipDetail() {
       ) : null}
       <Text style={{ fontSize: 16, color: colors.text, marginBottom: 8 }}>
         {blip.animalCount} animal{blip.animalCount === 1 ? '' : 's'}
-        {blip.condition.length ? ` · ${blip.condition.map((c) => CONDITION_LABELS[c] ?? c).join(', ')}` : ''}
+        {blip.condition.length ? ` - ${blip.condition.map((c) => CONDITION_LABELS[c] ?? c).join(', ')}` : ''}
       </Text>
       {blip.landmark ? <Text style={{ fontSize: 16, color: colors.text, marginBottom: 8 }}>Landmark: {blip.landmark}</Text> : null}
       {contact ? (
         <View testID="reporter-contact" style={{ marginBottom: 12 }}>
           <Text style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>Reporter</Text>
           {contact.name ? <Text style={{ fontSize: 16, color: colors.text }}>{contact.name}</Text> : null}
-          {contact.phone ? (
+          {contact.phone && /\d/.test(contact.phone) ? (
             <Text
               accessibilityRole="link"
               accessibilityLabel={`Call ${contact.phone}`}
@@ -151,7 +151,7 @@ export default function BlipDetail() {
               {contact.phone}
             </Text>
           ) : null}
-          {!contact.name && !contact.phone ? (
+          {!contact.name && !(contact.phone && /\d/.test(contact.phone)) ? (
             <Text style={{ fontSize: 16, color: colors.text }}>The reporter did not leave contact details.</Text>
           ) : null}
         </View>
