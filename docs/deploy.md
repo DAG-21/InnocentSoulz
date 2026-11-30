@@ -1,13 +1,13 @@
 # Deployment guide
 
 How to take InnocentSoulz from this repository to a live Supabase project, a hosted web app and store builds of the
-helper app. Written from the code as of migration `0012`.
+helper app. Written from the code as of migration `0016` (map-first UI).
 
 **Verification status.** The development environment had no Git remote, no hosted Supabase project, no web host and no
 Expo, Apple or Google account. So:
 
 - **VERIFIED locally** (marked `[verified locally]`): everything the CI runs, on a local Supabase stack
-  (`bash scripts/ci-local.sh`): all 12 migrations apply on a fresh `supabase db reset`, pgTAP, every node suite,
+  (`bash scripts/ci-local.sh`): all 16 migrations apply on a fresh `supabase db reset`, pgTAP, every node suite,
   `pnpm functions:vendor:check`, the production `next build`, Playwright e2e against `functions:serve` + `next dev`,
   `expo export --platform android`.
 - **UNVERIFIED** (marked `[UNVERIFIED]`): every step that needs a real remote account or device: `supabase link` and
@@ -47,8 +47,9 @@ Order that avoids rework:
     npx supabase link --project-ref <ref>
     npx supabase db push
 
-`supabase db push` applies `supabase/migrations/0001` to `0012` in order. Locally, `npx supabase db reset` applies the
-same files to a clean database; this was run and all 12 apply `[verified locally]`. `supabase/seed.sql` does not exist
+`supabase db push` applies `supabase/migrations/0001` to `0016` in order and skips ones already applied, so on an
+existing project it applies only the new ones. Locally, `npx supabase db reset` applies the same files to a clean
+database; this was run and all 16 apply `[verified locally]`. `supabase/seed.sql` does not exist
 (config references it but it is optional). Nothing is seeded except the `settings` rows (below) and the `blip-photos`
 bucket; load clinics and NGOs through the admin console (section 4).
 
@@ -57,6 +58,50 @@ What the migrations create: tables (`blips`, `blip_photos`, `helpers`, `push_tok
 `claim_blip`, `mark_attended`, `blips_in_my_area`, `register_push_token`, the `admin_*` and `analytics_*` functions),
 the `public_blips` view, the `blip-photos` bucket and the admin helpers `flag_stale_blips()` and `purge_rate_limits()`.
 Two rows in `settings`: `alert_radius_m` = 3000 and `duplicate_radius_m` = 50.
+
+#### Migrations 0014 to 0016 (map-first UI)
+
+Apply with `npx supabase db push` `[UNVERIFIED remotely; verified locally]`. Back up first (section 6) if the project holds
+real data. Redeploy the functions afterwards (section 3): `create-blip` and `notify-helpers` changed (new report
+fields, the `lost` kind), and redeploy `track-blip` too. `supabase/config.jsonc` keeps its `functions` `import_map`
+entries (section 3).
+
+- **0014_map_first_reports.sql**: `blips.need` now also allows `lost`; new blip columns `urgent`, `animal_count`,
+  `condition`, `landmark`, `reporter_name`, `still_there`, `can_stay`; the `public_blips` view and the
+  `blips_in_my_area` / `admin_list_blips` RPCs return the new non-sensitive fields (`reporter_name` and the phone
+  stay out of the public view and the helper list); new table `helper_live_locations` (RLS on, no direct grants),
+  RPCs `share_live_location(lat, lng)` and `stop_sharing_location()`, the view `public_live_helpers`; and the RPC
+  `blip_contact(blip_id)`.
+- **0015_lost_animal_alert_once.sql**: a unique index so each blip raises at most one `lost_animal_report` admin alert.
+- **0016_public_resources.sql**: the anon-readable view `public_resources` (clinics, NGOs, ... as lat/lng) used by the
+  map.
+
+**Live volunteer location.** A helper can switch on "share my live location" in the helper app. It is opt-in, off by
+default, and works in the foreground only: the app sends a position while it is open with the switch on, and stops when
+the switch is turned off, the app is closed or sign-out happens. A position older than 15 minutes
+(`LIVE_HELPER_TTL_MINUTES` in `packages/shared`, and the `interval '15 minutes'` in `public_live_helpers`) is no longer
+shown. **Privacy:** while a helper shares, their exact position (lat/lng, helper type and last-update time; no name, id
+or phone) is readable by anyone, including anonymous visitors, through `public_live_helpers` and shown on the public
+map. Because anyone can read the view, positions can be recorded and a pattern of movement built from them. Say this
+plainly in the store privacy answers and the privacy policy. Only helpers with `status = 'verified'` appear (every
+helper is verified by default, see limitation 1).
+
+**Lost animals.** The report modal has a "lost" kind (a pet someone has lost). `create-blip` never merges a lost report
+into another blip and never merges one into it, and **no helper is alerted** for it. Instead an admin alert of kind
+`lost_animal_report` is raised (once per blip), shown in `/admin/alerts`; an admin decides what to do (for example phone
+the reporter or a nearby NGO from the blip details page).
+
+**Reporter phone is claim-gated.** A reporter's phone number and name are not in `public_blips` or in the helper's
+`blips_in_my_area`. A helper gets them only through `blip_contact(blip_id)`, which returns a row only after that helper
+has claimed the blip ("I'm on it", which creates a `blip_responses` row). Anon callers and helpers who have not claimed
+get nothing. Because helper verification is still deferred (limitation 1) and any signed-up user can become a helper,
+**any signed-up helper who claims a blip can see its reporter's phone**. Treat the phone as visible to every registered
+helper until a verification gate exists.
+
+**What changed on the web.** The home page is now map-first: the public map fills the screen with the blip,
+clinic/NGO and live-helper layers, and reporting happens in a modal opened from a report button. `/report` now just
+redirects to `/?report=1`, which opens the modal, so old links keep working. `/track/<token>` and `/admin` keep their
+URLs.
 
 ### pg_cron
 
@@ -261,12 +306,38 @@ app works.
   "Helpers matched but none reached" (helpers matched but no push was delivered: no push tokens, or every push failed).
   Action for both: phone nearby resources from the blip details page, or widen the radius, then Resolve. The reporter's
   tracking page says plainly when nobody was reached and that staff were notified.
-- **Removing or disabling an abusive helper:** (1) Supabase dashboard > Authentication > Users > the helper > Ban user
-  (blocks sign-in and token refresh; their session can still be valid for up to the JWT lifetime, so also do step 2).
-  (2) SQL editor: `update public.helpers set status = 'rejected' where id = '<user uuid>';` stops them being alerted
-  (`helpers_within` only matches `verified`), then `delete from public.push_tokens where helper_id = '<user uuid>';`.
-  To remove the account entirely, delete the user in Authentication > Users; this cascades to their helper row, push
-  tokens and responses, but fails while they are `attended_by` on a blip, in which case ban and reject instead.
+- **Removing or disabling an abusive helper.** Do not just run `update public.helpers set status = 'rejected'` in the
+  SQL editor: the trigger `helpers_guard_status` (migrations 0001 and 0002) raises `42501 only admins can change helper
+  status` unless `is_admin()` is true (JWT `app_metadata.role = 'admin'`) or the caller is the service role,
+  `postgres` or `supabase_admin`. The SQL editor session carries no admin JWT, so that update can fail depending on
+  the role it runs as. `[UNVERIFIED on the hosted project]`
+  1. **Primary path: delete the user.** Supabase dashboard > Authentication > Users > the helper > Delete user. This
+     cascades to `helpers`, `push_tokens`, `blip_responses` and `helper_live_locations` (via `helpers`), so they stop
+     being alerted and disappear from the live map at once. It fails (foreign key) while the user is `blips.attended_by`
+     on any blip, because that column has no cascade. Find those blips first:
+     `select id, status, attended_at from public.blips where attended_by = '<user uuid>';`. If there are any, use the
+     SQL path below (reject instead of delete), or, if you must delete the account, first run
+     `update public.blips set attended_by = null where attended_by = '<user uuid>';` (this loses who attended them) and
+     then delete the user.
+  2. **Disable without deleting.** Ban the user (Authentication > Users > Ban user; blocks sign-in and token refresh,
+     but a session can stay valid for up to the JWT lifetime), then in the SQL editor run one transaction that
+     switches the guard trigger off only for this change:
+
+         begin;
+         alter table public.helpers disable trigger helpers_guard_status;
+         update public.helpers set status = 'rejected' where id = '<user uuid>';
+         alter table public.helpers enable trigger helpers_guard_status;
+         delete from public.push_tokens where helper_id = '<user uuid>';
+         delete from public.helper_live_locations where helper_id = '<user uuid>';
+         commit;
+
+     `helpers_within` only matches `verified` helpers, so `rejected` stops alerts, and `public_live_helpers` only shows
+     `verified` helpers, so the live position stops showing too; the delete just clears the stored row. Keep it in one
+     transaction so the trigger cannot be left disabled, and check afterwards with
+     `select tgname, tgenabled from pg_trigger where tgname = 'helpers_guard_status';` (`tgenabled` must be `O`).
+     `alter table` needs the table owner (the SQL editor's `postgres` role). A rejected helper who is still signed in
+     can still call `blip_contact` for blips they already claimed, so also ban or delete if the concern is the
+     reporter's phone.
 - **Backups:** enable Supabase backups (daily on paid plans; point-in-time recovery is an add-on). Test a restore once.
   Photos in Storage are not covered by database backups; copy the `blip-photos` bucket if you need them preserved.
 - **Monitoring (keep it simple):** Supabase dashboard logs for the three functions (errors, 401s on `notify-helpers`);
@@ -278,7 +349,7 @@ app works.
 
 Checklist:
 
-- [ ] Migrations 0001-0012 applied; pg_cron enabled and both jobs listed in `cron.job`.
+- [ ] Migrations 0001-0016 applied; pg_cron enabled and both jobs listed in `cron.job`.
 - [ ] `blip-photos` bucket exists, public read, no client write policies.
 - [ ] Function secrets set; `ALLOWED_ORIGIN` is the real origin (not `*`); `create-blip`/`track-blip` deployed with
       `--no-verify-jwt`, `notify-helpers` not public; smoke test passes.
@@ -314,6 +385,13 @@ Known limitations and owner decisions (accepted for v1):
 12. Any signed-up user can self-insert as a helper (follows from 1; sign-up is open).
 13. `rate_limits` purge relies on pg_cron; without it the table grows.
 14. No privacy policy document exists in the repository; the stores may require one.
+15. **Live volunteer location is foreground only.** There is no background location: when the app is closed or
+    backgrounded the position stops updating and disappears from the map after 15 minutes. While shared, the exact
+    position is public (section 2, migrations 0014 to 0016).
+16. Duplicate merging is keyed on the free-text `animal_type` (same text within `duplicate_radius_m`), so "Dog" and
+    "puppy" do not merge; lost reports never merge.
+17. The report form does not warn about low GPS accuracy; a coarse fix is submitted as is.
+18. A reporter's phone is visible to any signed-up helper who claims the blip (follows from 1).
 
 ## 8. Local development quick start `[verified locally]`
 
