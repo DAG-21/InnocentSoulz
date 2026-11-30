@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { withDb } from './db';
+import { clearRateLimits, withDb } from './db';
 
 const uniqueType = (base: string) => `${base}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -27,6 +27,10 @@ async function fillReport(page: Page, animalType: string) {
 const trackingLink = (page: Page) => page.getByTestId('tracking-link');
 
 const isCreate = (r: { url(): string; method(): string }) => r.url().endsWith('/create-blip') && r.method() === 'POST';
+
+test.beforeEach(async () => {
+  await clearRateLimits();
+});
 
 test('reporter submits with camera photos and GPS and gets the tracking link in the modal', async ({ page }) => {
   const type = uniqueType('Dog');
@@ -198,6 +202,7 @@ test.describe('no helper in range', () => {
     const responsePromise = page.waitForResponse((r) => isCreate(r.request()));
     await page.getByRole('button', { name: 'Send report' }).click();
     const body = await (await responsePromise).json();
+    expect(body.blipId, `create-blip response had no blipId: ${JSON.stringify(body)}`).toBeTruthy();
     try {
       await expect
         .poll(

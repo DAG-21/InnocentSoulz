@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { withDb } from './db';
+import { clearRateLimits, withDb } from './db';
 
 const SUPABASE_URL = 'http://127.0.0.1:55321';
 // Local Supabase demo service-role key (public, identical on every local stack).
@@ -61,6 +61,7 @@ const deleteBlip = (id: string) => withDb((sql) => sql`delete from blips where i
 const marker = (page: Page, animalType: string) => page.getByRole('button', { name: new RegExp(`^${animalType},`) });
 
 test.beforeEach(async ({ page }) => {
+  await clearRateLimits();
   // Tiles are irrelevant to these tests and must not be able to break markers: simulate being offline.
   await page.route(/openfreemap\.org/, (route) => route.abort('internetdisconnected'));
 });

@@ -1,8 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { withDb } from './db';
+import { clearRateLimits, withDb } from './db';
 
 const unique = (base: string) => `${base}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const isCreate = (r: { url(): string; method(): string }) => r.url().endsWith('/create-blip') && r.method() === 'POST';
+
+test.beforeEach(async () => {
+  await clearRateLimits();
+});
 
 async function openModal(page: Page) {
   await page.goto('/');
