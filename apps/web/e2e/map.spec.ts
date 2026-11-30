@@ -78,6 +78,21 @@ test.describe('geolocation denied', () => {
   });
 });
 
+test('the map worker loads (no "Worker failed to load" error)', async ({ page }) => {
+  // MapLibre 6 derives its worker URL from import.meta.url; under webpack that is empty unless setWorkerUrl is called.
+  // Without the worker no tiles ever render, and tiles are aborted in these tests so only this check can catch it.
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const workerRequest = page.waitForRequest((r) => /maplibre-gl-worker/.test(r.url()));
+  await page.goto('/');
+  await workerRequest;
+  await page.waitForTimeout(1500); // the load failure is reported asynchronously after the worker starts
+  expect(errors.filter((e) => /Worker failed to load/i.test(e))).toEqual([]);
+});
+
 test('map can zoom out to world view', async ({ page }) => {
   await page.goto('/');
   const map = page.getByTestId('world-map');

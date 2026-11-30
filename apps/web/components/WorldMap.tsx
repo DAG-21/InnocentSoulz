@@ -20,6 +20,12 @@ import { fetchLiveHelpers, fetchResources, type LiveHelper, type MapResource } f
 import { getSupabase } from '../lib/supabase';
 import MapLegend, { type LayerKey, type LayerVisibility } from './MapLegend';
 
+// MapLibre 6 derives its worker URL from its own module URL and only accepts http(s) URLs. Under webpack that URL
+// is file:// so the default is empty and the map fails with "Worker failed to load". Point it at the bundled asset.
+if (typeof window !== 'undefined') {
+  maplibregl.setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
+}
+
 // Live updates: blips every 10 s, live volunteers every 30 s (both also refetch when the tab becomes visible
 // again). Resources change rarely and are fetched once on load.
 const POLL_MS = 10_000;
