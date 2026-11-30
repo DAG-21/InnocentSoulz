@@ -61,6 +61,10 @@ describe('toBlip', () => {
       created_at: '2026-01-01T00:00:00Z',
       photo_paths: null,
       report_count: null,
+      urgent: null,
+      animal_count: null,
+      condition: null,
+      landmark: null,
     });
     expect(blip).toEqual({
       id: 'x',
@@ -73,6 +77,35 @@ describe('toBlip', () => {
       createdAt: '2026-01-01T00:00:00Z',
       photoPaths: [],
       reportCount: 1,
+      urgent: false,
+      animalCount: 1,
+      condition: [],
+      landmark: '',
+    });
+  });
+  it('maps the richer report fields and the lost need', () => {
+    const blip = toBlip({
+      id: 'y',
+      lat: 1,
+      lng: 2,
+      animal_type: 'cat',
+      need: 'lost',
+      description: 'd',
+      status: 'open',
+      created_at: '2026-01-01T00:00:00Z',
+      photo_paths: ['a'],
+      report_count: 2,
+      urgent: true,
+      animal_count: 3,
+      condition: ['conscious', 'can_move'],
+      landmark: 'Temple gate',
+    });
+    expect(blip).toMatchObject({
+      need: 'lost',
+      urgent: true,
+      animalCount: 3,
+      condition: ['conscious', 'can_move'],
+      landmark: 'Temple gate',
     });
   });
 });

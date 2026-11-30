@@ -29,16 +29,20 @@ interface SeedOpts {
   status?: 'open' | 'responding' | 'attended';
   token?: string;
   photos?: number;
+  need?: string;
+  urgent?: boolean;
+  landmark?: string;
 }
 
 async function seedBlip(o: SeedOpts) {
   const id = randomUUID();
   const { lat, lng } = nextSpot();
   await withDb(async (sql) => {
-    await sql`insert into blips (id, location, animal_type, need, description, status, tracking_token_hashes, report_count)
-              values (${id}, st_setsrid(st_makepoint(${lng}, ${lat}), 4326)::geography, ${o.animalType}, 'injured',
-                      ${o.description ?? 'Seeded description'}, ${o.status ?? 'open'},
-                      ${o.token ? [sha256(o.token)] : []}, 3)`;
+    await sql`insert into blips (id, location, animal_type, need, description, status, tracking_token_hashes, report_count,
+                                 urgent, landmark)
+              values (${id}, st_setsrid(st_makepoint(${lng}, ${lat}), 4326)::geography, ${o.animalType},
+                      ${o.need ?? 'injured'}, ${o.description ?? 'Seeded description'}, ${o.status ?? 'open'},
+                      ${o.token ? [sha256(o.token)] : []}, 3, ${o.urgent ?? false}, ${o.landmark ?? null})`;
   });
   for (let i = 0; i < (o.photos ?? 0); i++) {
     const path = `e2e/${id}/${i}.png`;
@@ -165,7 +169,7 @@ test('home page HTML contains the page title without running JavaScript', async 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle(/InnocentSoulz/);
     await expect(page.getByRole('heading', { level: 1, name: 'InnocentSoulz' })).toBeVisible();
-    await expect(page.getByText('See animals that need help near you')).toBeVisible();
+    // Interim no-JS route to the report page (Task 4 replaces it with the New report button).
     await expect(page.getByRole('link', { name: 'Report an animal' })).toHaveAttribute('href', '/report');
   } finally {
     await context.close();
@@ -256,4 +260,192 @@ test('nearest resources show a friendly message when the directory is empty', as
   } finally {
     await deleteBlip(blip.id);
   }
+});
+
+// ---------------------------------------------------------------- map-first home page
+
+const SHOTS = 'C:/Dhiren/Projects/innocentSoulz/.superpowers/sdd/2026-11-30-map-first-ui';
+
+async function seedResource(name: string, type = 'clinic') {
+  const { lat, lng } = nextSpot();
+  await withDb(
+    (sql) => sql`insert into resources (type, name, phone, address, location)
+                 values (${type}, ${name}, '+91 22 5555 0123', '12 Marine Drive',
+                         st_setsrid(st_makepoint(${lng}, ${lat}), 4326)::geography)`,
+  );
+}
+
+async function seedLiveHelper() {
+  const helperId = randomUUID();
+  const { lat, lng } = nextSpot();
+  await withDb(async (sql) => {
+    await sql`insert into auth.users (id, instance_id, aud, role, email)
+              values (${helperId}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+                      ${`${helperId}@example.com`})`;
+    await sql`insert into helpers (id, type, name, phone) values (${helperId}, 'volunteer', 'Secret Name', '+910000088888')`;
+    await sql`insert into helper_live_locations (helper_id, location)
+              values (${helperId}, st_setsrid(st_makepoint(${lng}, ${lat}), 4326)::geography)`;
+  });
+  return helperId;
+}
+
+const deleteHelper = (id: string) => withDb((sql) => sql`delete from auth.users where id = ${id}`);
+
+const noHorizontalScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+test('resource and live volunteer markers appear with their detail cards', async ({ page }) => {
+  const name = uniqueType('Marine Clinic');
+  await seedResource(name);
+  const helperId = await seedLiveHelper();
+  try {
+    await page.goto('/');
+    const res = page.getByRole('button', { name: new RegExp(`^${name}, Clinic`) });
+    await expect(res).toBeVisible();
+    await res.click();
+    const card = page.getByTestId('resource-details');
+    await expect(card).toContainText(name);
+    await expect(card).toContainText('12 Marine Drive');
+    await expect(card.getByRole('link', { name: `Call ${name}` })).toHaveAttribute('href', 'tel:+912255550123');
+    await expect(card.getByRole('link', { name: `Directions to ${name}` })).toHaveAttribute(
+      'href',
+      /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=19\./,
+    );
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    const vol = page.getByTestId('helper-marker');
+    await expect(vol).toHaveCount(1);
+    await vol.click();
+    await expect(page.getByTestId('helper-details')).toContainText('Volunteer, sharing location now');
+    // Only a type and a position are public: nothing identifying reaches the page.
+    await expect(page.getByText('Secret Name')).toHaveCount(0);
+    await expect(page.getByText('+910000088888')).toHaveCount(0);
+  } finally {
+    await withDb((sql) => sql`delete from resources where name = ${name}`);
+    await deleteHelper(helperId);
+  }
+});
+
+test('lost and urgent blips render distinctly and show their details', async ({ page }) => {
+  const lost = uniqueType('Rabbit');
+  const urgent = uniqueType('Goat');
+  const plain = uniqueType('Hen');
+  const a = await seedBlip({ animalType: lost, need: 'lost', landmark: 'Opposite the bakery' });
+  const b = await seedBlip({ animalType: urgent, urgent: true, landmark: 'Gate 4' });
+  const c = await seedBlip({ animalType: plain });
+  try {
+    await page.goto('/');
+    const lostEl = marker(page, lost);
+    const urgentEl = marker(page, urgent);
+    const plainEl = marker(page, plain);
+    await expect(lostEl).toBeVisible();
+    await expect(urgentEl).toBeVisible();
+    await expect(plainEl).toBeVisible();
+    await expect(lostEl).toHaveAttribute('data-need', 'lost');
+    await expect(urgentEl).toHaveAttribute('data-urgent', 'true');
+    const style = (el: ReturnType<typeof marker>) =>
+      el.evaluate((n) => {
+        const cs = getComputedStyle(n);
+        return `${cs.backgroundColor}|${cs.borderStyle}|${cs.width}`;
+      });
+    const [sl, su, sp] = [await style(lostEl), await style(urgentEl), await style(plainEl)];
+    expect(new Set([sl, su, sp]).size).toBe(3);
+
+    await lostEl.click();
+    const details = page.getByTestId('blip-details');
+    await expect(details).toContainText('Lost animal');
+    await expect(details).toContainText('Near Opposite the bakery');
+    await urgentEl.click();
+    await expect(details).toContainText('Urgent');
+    await expect(details).toContainText('Near Gate 4');
+  } finally {
+    await Promise.all([deleteBlip(a.id), deleteBlip(b.id), deleteBlip(c.id)]);
+  }
+});
+
+test('the legend is keyboard operable and hides each layer', async ({ page }) => {
+  const name = uniqueType('Legend Clinic');
+  const type = uniqueType('Ewe');
+  await seedResource(name);
+  const blip = await seedBlip({ animalType: type });
+  try {
+    await page.goto('/');
+    await expect(marker(page, type)).toBeVisible();
+    const res = page.getByRole('button', { name: new RegExp(`^${name},`) });
+    await expect(res).toBeVisible();
+
+    const toggle = page.getByRole('button', { name: 'Legend', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const blipsBox = page.getByRole('checkbox', { name: /Animals needing help/ });
+    await blipsBox.focus();
+    await page.keyboard.press('Space');
+    await expect(blipsBox).not.toBeChecked();
+    await expect(marker(page, type)).toBeHidden();
+    await expect(res).toBeVisible();
+
+    await page.getByRole('checkbox', { name: /Hospitals, clinics/ }).uncheck();
+    await expect(res).toBeHidden();
+    await blipsBox.check();
+    await expect(marker(page, type)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+  } finally {
+    await withDb((sql) => sql`delete from resources where name = ${name}`);
+    await deleteBlip(blip.id);
+  }
+});
+
+for (const [width, height] of [
+  [390, 844],
+  [1280, 800],
+] as const) {
+  test(`home page has no horizontal scroll at ${width}px and keeps 16px gutters`, async ({ page }) => {
+    const name = uniqueType('Shot Clinic');
+    const urgent = uniqueType('Dog');
+    const lost = uniqueType('Cat');
+    await seedResource(name);
+    const helperId = await seedLiveHelper();
+    const a = await seedBlip({ animalType: urgent, urgent: true, landmark: 'Temple gate', photos: 1 });
+    const b = await seedBlip({ animalType: lost, need: 'lost' });
+    try {
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      await expect(marker(page, urgent)).toBeVisible();
+      await expect(page.getByRole('button', { name: new RegExp(`^${name},`) })).toBeVisible();
+      await expect(page.getByTestId('helper-marker').first()).toBeVisible();
+      expect(await noHorizontalScroll(page)).toBe(true);
+      const gutters = await page.evaluate(() => {
+        const brand = document.querySelector('.brand')!.getBoundingClientRect();
+        const legend = document.querySelector('.legend')!.getBoundingClientRect();
+        return { left: brand.left, right: window.innerWidth - legend.right };
+      });
+      expect(gutters.left).toBeGreaterThanOrEqual(16);
+      expect(gutters.right).toBeGreaterThanOrEqual(16);
+      await page.screenshot({ path: `${SHOTS}/home-${width}.png` });
+
+      await page.getByRole('button', { name: 'Legend', exact: true }).click();
+      expect(await noHorizontalScroll(page)).toBe(true);
+      await page.getByRole('button', { name: 'Legend', exact: true }).click();
+      await marker(page, urgent).click();
+      await expect(page.getByTestId('blip-details')).toBeVisible();
+      expect(await noHorizontalScroll(page)).toBe(true);
+      await page.screenshot({ path: `${SHOTS}/home-${width}-card.png` });
+    } finally {
+      await withDb((sql) => sql`delete from resources where name = ${name}`);
+      await deleteHelper(helperId);
+      await Promise.all([deleteBlip(a.id), deleteBlip(b.id)]);
+    }
+  });
+}
+
+test('the empty new-report slot is present for the report button', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#new-report-slot')).toBeAttached();
 });

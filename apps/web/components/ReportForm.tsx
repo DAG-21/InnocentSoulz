@@ -24,6 +24,7 @@ const NEED_LABELS: Record<NeedType, string> = {
   sick: 'Sick',
   trapped: 'Trapped',
   abandoned: 'Abandoned',
+  lost: 'Lost animal',
   other: 'Something else',
 };
 

@@ -22,6 +22,10 @@ export interface PublicBlipRow {
   created_at: string;
   photo_paths: string[] | null;
   report_count: number | null;
+  urgent: boolean | null;
+  animal_count: number | null;
+  condition: string[] | null;
+  landmark: string | null;
 }
 
 export interface MapBlip {
@@ -35,6 +39,10 @@ export interface MapBlip {
   createdAt: string;
   photoPaths: string[];
   reportCount: number;
+  urgent: boolean;
+  animalCount: number;
+  condition: string[];
+  landmark: string;
 }
 
 export const toBlip = (r: PublicBlipRow): MapBlip => ({
@@ -48,6 +56,10 @@ export const toBlip = (r: PublicBlipRow): MapBlip => ({
   createdAt: r.created_at,
   photoPaths: r.photo_paths ?? [],
   reportCount: r.report_count ?? 1,
+  urgent: r.urgent ?? false,
+  animalCount: r.animal_count ?? 1,
+  condition: r.condition ?? [],
+  landmark: r.landmark ?? '',
 });
 
 export const photoPublicUrl = (supabaseUrl: string, path: string): string =>
