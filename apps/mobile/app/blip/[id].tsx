@@ -7,6 +7,7 @@ import {
   CONDITION_LABELS,
   fetchBlip,
   getBlipContact,
+  yesNoUnknown,
   isUuid,
   mapsUrl,
   markAttended,
@@ -14,6 +15,7 @@ import {
   photoPublicUrl,
   telUrl,
   timeSince,
+  type BlipContact,
   type InboxBlip,
 } from '../../lib/blips';
 import { Button, Field, FieldError, colors, styles } from '../../components/ui';
@@ -26,7 +28,7 @@ export default function BlipDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [blip, setBlip] = useState<InboxBlip | null | undefined>(); // null: gone or already attended
   // Reporter contact: only ever non-null after this helper has claimed the blip (the DB enforces it).
-  const [contact, setContact] = useState<{ phone?: string; name?: string } | null>(null);
+  const [contact, setContact] = useState<BlipContact | null>(null);
   const [loadError, setLoadError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [pending, setPending] = useState<'claim' | 'attend' | null>(null);
@@ -154,6 +156,8 @@ export default function BlipDetail() {
           {!contact.name && !(contact.phone && /\d/.test(contact.phone)) ? (
             <Text style={{ fontSize: 16, color: colors.text }}>The reporter did not leave contact details.</Text>
           ) : null}
+          <Text style={{ fontSize: 16, color: colors.text }}>Still there: {yesNoUnknown(contact.stillThere)}</Text>
+          <Text style={{ fontSize: 16, color: colors.text }}>Can stay until help comes: {yesNoUnknown(contact.canStay)}</Text>
         </View>
       ) : null}
       {blip.description ? <Text style={{ fontSize: 16, color: colors.text, marginBottom: 12 }}>{blip.description}</Text> : null}

@@ -1,5 +1,5 @@
 import { signOutWithPushCleanup } from '../../lib/push';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Switch, Text, View } from 'react-native';
 import { Button, Field, FieldError, ServicesInput, colors, styles } from '../../components/ui';
 import { LocationCapture } from '../../components/LocationCapture';
@@ -29,7 +29,12 @@ export default function Profile() {
   const [sharing, setSharing] = useState(isLiveSharing());
   const [shareNote, setShareNote] = useState<string>();
 
+  // Each toggle gets a number; a start or stop that finishes after a newer toggle must not touch the switch.
+  const toggleSeq = useRef(0);
+
   const toggleSharing = async (on: boolean) => {
+    const seq = ++toggleSeq.current;
+    const stale = () => seq !== toggleSeq.current;
     setShareNote(undefined);
     if (!on) {
       setSharing(false);
@@ -38,6 +43,7 @@ export default function Profile() {
     }
     try {
       const r = await startLiveSharing(client);
+      if (stale()) return;
       if (r.ok) setSharing(true);
       else if (r.reason === 'cancelled') setSharing(false);
       else {
@@ -49,6 +55,7 @@ export default function Profile() {
         );
       }
     } catch (e) {
+      if (stale()) return;
       setSharing(false);
       setShareNote(e instanceof Error ? e.message : 'Could not share your location.');
     }

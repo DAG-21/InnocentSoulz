@@ -66,14 +66,24 @@ export async function claimBlip(client: SupabaseClient, id: string): Promise<voi
  * The reporter's phone and name, which the database returns only to a helper who has claimed this
  * blip. null when there is no claim (or no such blip); {} when claimed but the reporter left no details.
  */
-export async function getBlipContact(client: SupabaseClient, blipId: string): Promise<{ phone?: string; name?: string } | null> {
+export interface BlipContact {
+  phone?: string;
+  name?: string;
+  /** Reporter's answer, present only when they gave one (absent renders as "unknown"). */
+  stillThere?: boolean;
+  canStay?: boolean;
+}
+
+export async function getBlipContact(client: SupabaseClient, blipId: string): Promise<BlipContact | null> {
   const { data, error } = await client.rpc('blip_contact', { p_blip_id: blipId });
   if (error) throw new Error(error.message);
   const row = ((data ?? []) as Record<string, any>[])[0];
   if (!row) return null;
-  const contact: { phone?: string; name?: string } = {};
+  const contact: BlipContact = {};
   if (row.contact_phone) contact.phone = row.contact_phone;
   if (row.reporter_name) contact.name = row.reporter_name;
+  if (typeof row.still_there === 'boolean') contact.stillThere = row.still_there;
+  if (typeof row.can_stay === 'boolean') contact.canStay = row.can_stay;
   return contact;
 }
 
@@ -148,6 +158,8 @@ export const NEED_LABELS: Record<string, string> = {
   other: 'Needs help',
   lost: 'Lost animal',
 };
+
+export const yesNoUnknown = (v: boolean | null | undefined): string => (v === true ? 'yes' : v === false ? 'no' : 'unknown');
 
 export const CONDITION_LABELS: Record<string, string> = {
   conscious: 'Conscious',

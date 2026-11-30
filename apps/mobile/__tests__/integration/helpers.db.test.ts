@@ -353,6 +353,35 @@ describe('claim-gated contact and live sharing against the local stack', () => {
     expect(JSON.stringify(inbox)).not.toMatch(/90000 12345|Reporter R/);
   });
 
+  it('a claimed helper far from the blip, or a blip attended over 24 h ago, gets no contact', async () => {
+    const near = await signUp('contact-near', { location: base });
+    const far = await signUp('contact-far', { location: { lat: base.lat + 5, lng: base.lng } });
+    const id = await newBlip();
+    await claimBlip(near.client, id);
+    await claimBlip(far.client, id);
+    expect(await getBlipContact(near.client, id)).toMatchObject({ phone: '+91 90000 12345' });
+    expect(await getBlipContact(far.client, id)).toBeNull(); // claimed, but outside alert_radius_m
+
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    await admin.from('blips').update({ status: 'attended', attended_at: hourAgo }).eq('id', id);
+    expect(await getBlipContact(near.client, id)).toMatchObject({ phone: '+91 90000 12345' });
+    const dayAgo = new Date(Date.now() - 25 * 3600_000).toISOString();
+    await admin.from('blips').update({ attended_at: dayAgo }).eq('id', id);
+    expect(await getBlipContact(near.client, id)).toBeNull();
+  });
+
+  it('returns still_there and can_stay to the claiming helper, omitting them when unanswered', async () => {
+    const a = await signUp('contact-sc', { location: base });
+    const answered = await newBlip({ still_there: true, can_stay: false });
+    const blank = await newBlip();
+    await claimBlip(a.client, answered);
+    await claimBlip(a.client, blank);
+    expect(await getBlipContact(a.client, answered)).toMatchObject({ stillThere: true, canStay: false });
+    const none = await getBlipContact(a.client, blank);
+    expect(none).not.toHaveProperty('stillThere');
+    expect(none).not.toHaveProperty('canStay');
+  });
+
   it('a claimed blip with no contact details yields an empty contact', async () => {
     const a = await signUp('contact-c', { location: base });
     const id = await newBlip({ contact_phone: null, reporter_name: null });

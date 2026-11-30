@@ -34,7 +34,10 @@ export function createFakeClient() {
     /** `${helperId}:${blipId}` for every claim_blip. */
     claims: new Set<string>(),
     /** Reporter contact by blip id, returned by blip_contact only to a claiming helper. */
-    contacts: {} as Record<string, { contact_phone: string | null; reporter_name: string | null }>,
+    contacts: {} as Record<
+      string,
+      { contact_phone: string | null; reporter_name: string | null; still_there?: boolean | null; can_stay?: boolean | null }
+    >,
     rpcCalls: [] as { name: string; args: Row }[],
     /** Make an RPC fail with this message, by function name. */
     rpcErrors: {} as Record<string, string>,

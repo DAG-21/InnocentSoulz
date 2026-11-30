@@ -75,10 +75,18 @@ entries (section 3).
 - **0015_lost_animal_alert_once.sql**: a unique index so each blip raises at most one `lost_animal_report` admin alert.
 - **0016_public_resources.sql**: the anon-readable view `public_resources` (clinics, NGOs, ... as lat/lng) used by the
   map.
+- **0017_final_review_fixes.sql**: `blip_contact` now also returns `still_there` and `can_stay` and applies the
+  proximity and 24 hour attended gates described below; `admin_list_blips` returns `still_there` and `can_stay`;
+  `public_live_helpers.updated_at` is rounded down to the minute; `flag_stale_blips` and the attended-rate and
+  response-time analytics skip `lost` reports (a lost report never alerts anyone, so it would only skew them); a new
+  `purge_live_locations()` deletes live-location rows older than 15 minutes, scheduled every 10 minutes with pg_cron
+  (like the other jobs it is only scheduled where pg_cron is available; re-run the `cron.schedule` call after
+  enabling the extension).
 
 **Live volunteer location.** A helper can switch on "share my live location" in the helper app. It is opt-in, off by
 default, and works in the foreground only: the app sends a position while it is open with the switch on, and stops when
-the switch is turned off, the app is closed or sign-out happens. A position older than 15 minutes
+the switch is turned off or sign-out happens (if the app is closed or backgrounded, the volunteer disappears from the
+map within 15 minutes). A position older than 15 minutes
 (`LIVE_HELPER_TTL_MINUTES` in `packages/shared`, and the `interval '15 minutes'` in `public_live_helpers`) is no longer
 shown. **Privacy:** while a helper shares, their exact position (lat/lng, helper type and last-update time; no name, id
 or phone) is readable by anyone, including anonymous visitors, through `public_live_helpers` and shown on the public
@@ -93,10 +101,13 @@ the reporter or a nearby NGO from the blip details page).
 
 **Reporter phone is claim-gated.** A reporter's phone number and name are not in `public_blips` or in the helper's
 `blips_in_my_area`. A helper gets them only through `blip_contact(blip_id)`, which returns a row only after that helper
-has claimed the blip ("I'm on it", which creates a `blip_responses` row). Anon callers and helpers who have not claimed
-get nothing. Because helper verification is still deferred (limitation 1) and any signed-up user can become a helper,
-**any signed-up helper who claims a blip can see its reporter's phone**. Treat the phone as visible to every registered
-helper until a verification gate exists.
+has claimed the blip ("I'm on it", which creates a `blip_responses` row), whose saved base location is within
+`settings.alert_radius_m` of the blip, and (if the blip is attended) only for 24 hours after it was attended. Anon
+callers, helpers who have not claimed, helpers outside the radius and everyone after that window get nothing. The same
+call returns the reporter's `still_there` and `can_stay` answers (shown on the admin blips page and, after claiming,
+in the helper app). **Limitation:** with open sign-up and deferred verification (limitation 1) a bad actor can still
+sign up and set a base location anywhere, so this gate only limits the blast radius per account (one account reaches
+the phones of blips near its chosen base, not every open blip). It is not a substitute for helper verification.
 
 **What changed on the web.** The home page is now map-first: the public map fills the screen with the blip,
 clinic/NGO and live-helper layers, and reporting happens in a modal opened from a report button. `/report` now just
@@ -314,17 +325,17 @@ app works.
   `42501`. `[UNVERIFIED on the hosted project]`
   1. **Primary path: delete the user.** Supabase dashboard > Authentication > Users > the helper > Delete user. This
      cascades to `helpers`, `push_tokens`, `blip_responses` and `helper_live_locations` (via `helpers`), so they stop
-     being alerted and disappear from the live map at once. It fails (foreign key) while the user is `blips.attended_by`
-     on any blip, because that column has no cascade. Find those blips first:
-     `select id, status, attended_at from public.blips where attended_by = '<user uuid>';`. If there are any, use the
-     SQL path below (reject instead of delete), or, if you must delete the account, first run
-     `update public.blips set attended_by = null where attended_by = '<user uuid>';` (this loses who attended them) and
-     then delete the user.
+     being alerted and disappear from the live map at once. Deleting always succeeds: migration 0007 made
+     `blips.attended_by` `ON DELETE SET NULL`, so blips the helper attended stay attended but lose who attended them.
+     If you want to know first, run
+     `select id, status, attended_at from public.blips where attended_by = '<user uuid>';`.
   2. **Disable without deleting.** Ban the user (Authentication > Users > Ban user; blocks sign-in and token refresh,
      but a session can stay valid for up to the JWT lifetime), then run the plain update above. Only if it raises
      `42501`, run this one transaction, which switches the guard trigger off just for this change. Caution: `alter table
      ... disable trigger` takes a lock on `helpers` for the whole transaction, so run it exactly as written, scoped to
-     one id, and confirm the update reports `UPDATE 1` before the `commit` (otherwise `rollback`):
+     one id. Run the block below through the last `delete`, read the row counts (the `update` must say `UPDATE 1`),
+     and only then run `commit;` as a separate step (or `rollback;` if the count is wrong). Until you do, the
+     transaction is still open and holds the lock:
 
          begin;
          alter table public.helpers disable trigger helpers_guard_status;
@@ -332,7 +343,6 @@ app works.
          alter table public.helpers enable trigger helpers_guard_status;
          delete from public.push_tokens where helper_id = '<user uuid>';
          delete from public.helper_live_locations where helper_id = '<user uuid>';
-         commit;
 
      `helpers_within` only matches `verified` helpers, so `rejected` stops alerts, and `public_live_helpers` only shows
      `verified` helpers, so the live position stops showing too; the delete just clears the stored row. Keep it in one
@@ -386,7 +396,8 @@ Known limitations and owner decisions (accepted for v1):
 11. A matched helper with no push token gets no push. If no matched helper could be pushed at all, a "Helpers matched
     but none reached" admin alert is raised; a single unreachable helper among several reached ones is not flagged.
 12. Any signed-up user can self-insert as a helper (follows from 1; sign-up is open).
-13. `rate_limits` purge relies on pg_cron; without it the table grows.
+13. The `rate_limits` and `helper_live_locations` purges rely on pg_cron; without it those tables grow (live rows are
+    still hidden after 15 minutes by the view).
 14. No privacy policy document exists in the repository; the stores may require one.
 15. **Live volunteer location is foreground only.** There is no background location: when the app is closed or
     backgrounded the position stops updating and disappears from the map after 15 minutes. While shared, the exact
@@ -394,7 +405,9 @@ Known limitations and owner decisions (accepted for v1):
 16. Duplicate merging is keyed on the free-text `animal_type` (same text within `duplicate_radius_m`), so "Dog" and
     "puppy" do not merge; lost reports never merge.
 17. The report form does not warn about low GPS accuracy; a coarse fix is submitted as is.
-18. A reporter's phone is visible to any signed-up helper who claims the blip (follows from 1).
+18. A reporter's phone is visible to a signed-up helper who claims the blip, has a base location within the alert
+    radius and (for attended blips) acts within 24 hours. With open sign-up a bad actor can set a base location anywhere,
+    so this limits blast radius per account but does not replace helper verification (follows from 1).
 
 ## 8. Local development quick start `[verified locally]`
 

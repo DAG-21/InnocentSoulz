@@ -3,7 +3,7 @@ import { AppState, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { fake } from './fakeClient';
-import { isLiveSharing, startLiveSharing, stopLiveSharing } from '../lib/location';
+import { isLiveSharing, startLiveSharing, stopLiveSharing, STOP_WAIT_FOR_INFLIGHT_MS } from '../lib/location';
 import { signOutWithPushCleanup, resetPushState } from '../lib/push';
 
 jest.mock('../lib/supabase', () => ({ supabase: require('./fakeClient').fake.client }));
@@ -21,6 +21,7 @@ const LOST = '22222222-2222-4222-8222-222222222222';
 
 let appStateHandler: ((s: string) => void) | undefined;
 let removeSpy: jest.Mock;
+let rpcSpy: jest.SpyInstance | undefined;
 
 const shareCalls = () => fake.state.rpcCalls.filter((c) => c.name === 'share_live_location');
 
@@ -46,6 +47,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  rpcSpy?.mockRestore();
+  rpcSpy = undefined;
   jest.useRealTimers();
   await stopLiveSharing(fake.client);
 });
@@ -129,6 +132,47 @@ describe('live sharing library', () => {
     expect(fake.state.live.has('user-seed')).toBe(false);
   });
 
+  /** Holds share_live_location RPCs until released; everything else passes straight through. */
+  const holdShares = () => {
+    const orig = fake.client.rpc.bind(fake.client);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    rpcSpy = jest.spyOn(fake.client, 'rpc').mockImplementation(((name: string, args: any) =>
+      name === 'share_live_location' ? gate.then(() => orig(name, args)) : orig(name, args)) as any);
+    return release;
+  };
+  const rpcNames = () => fake.state.rpcCalls.map((c) => c.name);
+
+  it('stop waits for a publish already in flight, so it cannot land after the delete', async () => {
+    jest.useFakeTimers();
+    await startLiveSharing(fake.client);
+    const release = holdShares();
+    await act(() => jest.advanceTimersByTimeAsync(60_000)); // tick: position read, publish now on the wire
+    const stopping = stopLiveSharing(fake.client);
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(rpcNames()).not.toContain('stop_sharing_location'); // still waiting for the publish
+    await act(async () => release());
+    await act(async () => {
+      await stopping;
+    });
+    const names = rpcNames();
+    expect(names.lastIndexOf('share_live_location')).toBeLessThan(names.indexOf('stop_sharing_location'));
+    expect(fake.state.live.has('user-seed')).toBe(false);
+  });
+
+  it('stop gives up waiting for a stuck publish after a short cap and still stops', async () => {
+    jest.useFakeTimers();
+    await startLiveSharing(fake.client);
+    holdShares(); // never released
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    const stopping = stopLiveSharing(fake.client);
+    await act(() => jest.advanceTimersByTimeAsync(STOP_WAIT_FOR_INFLIGHT_MS + 100));
+    await act(async () => {
+      await stopping;
+    });
+    expect(rpcNames()).toContain('stop_sharing_location');
+  });
+
   it('an unannounced SIGNED_OUT halts local sharing', async () => {
     jest.useFakeTimers();
     await renderRouter('./app', { initialUrl: '/profile' });
@@ -197,6 +241,20 @@ describe('profile switch', () => {
     expect(fake.state.live.size).toBe(0);
   });
 
+  it('rapid on, off, on ends with the switch on and sharing live (the stale first start is ignored)', async () => {
+    let resolveFirst!: (v: any) => void;
+    L.getCurrentPositionAsync.mockReturnValueOnce(new Promise((r) => (resolveFirst = r)));
+    await openProfile();
+    await fireEvent(sw(), 'valueChange', true); // start 1 waits on its position
+    await fireEvent(sw(), 'valueChange', false);
+    await fireEvent(sw(), 'valueChange', true); // start 2 resolves at once
+    await waitFor(() => expect(sw().props.value).toBe(true));
+    await act(async () => resolveFirst({ coords: { latitude: 9, longitude: 9 } })); // start 1 finishes late: cancelled
+    expect(sw().props.value).toBe(true);
+    expect(isLiveSharing()).toBe(true);
+    expect(fake.state.live.get('user-seed')).toEqual({ lat: 1.5, lng: 2.5 });
+  });
+
   it('a denied permission leaves it off with an explanation', async () => {
     L.requestForegroundPermissionsAsync.mockResolvedValue({ status: 'denied', canAskAgain: true } as any);
     await openProfile();
@@ -217,7 +275,7 @@ describe('profile switch', () => {
 });
 
 describe('blip detail', () => {
-  const seed = (over: Record<string, any> = {}) => {
+  const seed = (over: Record<string, any> = {}, contact: Record<string, any> = {}) => {
     const id = over.id ?? BLIP;
     fake.state.blips.push({
       id,
@@ -236,7 +294,7 @@ describe('blip detail', () => {
       landmark: 'Near the blue gate',
       ...over,
     });
-    fake.state.contacts[id] = { contact_phone: '+91 99999 11111', reporter_name: 'Asha' };
+    fake.state.contacts[id] = { contact_phone: '+91 99999 11111', reporter_name: 'Asha', ...contact };
   };
 
   it('shows urgent, count, condition, landmark but no contact before claiming', async () => {
@@ -270,6 +328,25 @@ describe('blip detail', () => {
     await screen.findByText(/Asha/);
     await fireEvent.press(screen.getByRole('link', { name: /call \+91 99999 11111/i }));
     expect(open).toHaveBeenCalledWith('tel:+919999911111');
+  });
+
+  it('after claiming shows Still there and Can stay answers, unknown when the reporter gave none', async () => {
+    seed({}, { still_there: true, can_stay: false });
+    await renderRouter('./app', { initialUrl: `/blip/${BLIP}` });
+    await screen.findByText(/Near the blue gate/);
+    expect(screen.queryByText(/Still there/)).toBeNull(); // contact-gated: nothing before the claim
+    await fireEvent.press(screen.getByRole('button', { name: "I'm on it" }));
+    expect(await screen.findByText('Still there: yes')).toBeOnTheScreen();
+    expect(screen.getByText('Can stay until help comes: no')).toBeOnTheScreen();
+  });
+
+  it('shows unknown for unanswered Still there and Can stay', async () => {
+    seed();
+    await renderRouter('./app', { initialUrl: `/blip/${BLIP}` });
+    await screen.findByText(/Near the blue gate/);
+    await fireEvent.press(screen.getByRole('button', { name: "I'm on it" }));
+    expect(await screen.findByText('Still there: unknown')).toBeOnTheScreen();
+    expect(screen.getByText('Can stay until help comes: unknown')).toBeOnTheScreen();
   });
 
   it('a lost blip opens gracefully as Lost animal', async () => {
