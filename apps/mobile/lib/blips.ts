@@ -17,6 +17,10 @@ export interface InboxBlip {
   reportCount: number;
   /** Metres from the helper's base location; only the inbox RPC provides it. */
   distanceM: number | null;
+  urgent: boolean;
+  animalCount: number;
+  condition: string[];
+  landmark: string | null;
 }
 
 function toBlip(row: Record<string, any>): InboxBlip {
@@ -32,6 +36,10 @@ function toBlip(row: Record<string, any>): InboxBlip {
     photoPaths: row.photo_paths ?? [],
     reportCount: row.report_count ?? 1,
     distanceM: row.distance_m == null ? null : Number(row.distance_m),
+    urgent: row.urgent === true,
+    animalCount: row.animal_count ?? 1,
+    condition: row.condition ?? [],
+    landmark: row.landmark ?? null,
   };
 }
 
@@ -51,6 +59,33 @@ export async function fetchBlip(client: SupabaseClient, id: string): Promise<Inb
 
 export async function claimBlip(client: SupabaseClient, id: string): Promise<void> {
   const { error } = await client.rpc('claim_blip', { p_blip_id: id });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * The reporter's phone and name, which the database returns only to a helper who has claimed this
+ * blip. null when there is no claim (or no such blip); {} when claimed but the reporter left no details.
+ */
+export async function getBlipContact(client: SupabaseClient, blipId: string): Promise<{ phone?: string; name?: string } | null> {
+  const { data, error } = await client.rpc('blip_contact', { p_blip_id: blipId });
+  if (error) throw new Error(error.message);
+  const row = ((data ?? []) as Record<string, any>[])[0];
+  if (!row) return null;
+  const contact: { phone?: string; name?: string } = {};
+  if (row.contact_phone) contact.phone = row.contact_phone;
+  if (row.reporter_name) contact.name = row.reporter_name;
+  return contact;
+}
+
+/** Upserts the calling helper's live position (opt-in sharing). */
+export async function sendLivePosition(client: SupabaseClient, lat: number, lng: number): Promise<void> {
+  const { error } = await client.rpc('share_live_location', { p_lat: lat, p_lng: lng });
+  if (error) throw new Error(error.message);
+}
+
+/** Removes the calling helper's live position row. */
+export async function stopSharingPosition(client: SupabaseClient): Promise<void> {
+  const { error } = await client.rpc('stop_sharing_location');
   if (error) throw new Error(error.message);
 }
 
@@ -111,4 +146,14 @@ export const NEED_LABELS: Record<string, string> = {
   trapped: 'Trapped',
   abandoned: 'Abandoned',
   other: 'Needs help',
+  lost: 'Lost animal',
 };
+
+export const CONDITION_LABELS: Record<string, string> = {
+  conscious: 'Conscious',
+  can_move: 'Can move',
+  aggressive_or_scared: 'Aggressive or scared',
+};
+
+/** A tel: URL for a phone number as the reporter typed it (digits and a leading +). */
+export const telUrl = (phone: string): string => `tel:${phone.replace(/[^\d+]/g, '')}`;

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireAdmin } from '../../../../lib/admin/auth';
 import { formatCoords, formatWhen, noticeFor } from '../../../../lib/admin/format';
+import { conditionLabels, needLabel } from '../../../../lib/admin/labels';
 import { photoPublicUrl } from '../../../../lib/map';
 import { removeBlip } from '../../actions';
 
@@ -23,6 +24,11 @@ interface AdminBlip {
   attended_note: string | null;
   photo_paths: string[];
   response_count: number;
+  urgent: boolean;
+  animal_count: number;
+  condition: string[];
+  landmark: string | null;
+  reporter_name: string | null;
 }
 
 const FILTERS = [
@@ -74,7 +80,7 @@ export default async function AdminBlipsPage({
         <section id="confirm" role="alertdialog" aria-labelledby="confirm-title" className="confirm-panel">
           <h2 id="confirm-title">Remove this report permanently?</h2>
           <p>
-            {confirming.animal_type} ({confirming.need}), reported {formatWhen(confirming.created_at)}, with{' '}
+            {confirming.animal_type} ({needLabel(confirming.need)}), reported {formatWhen(confirming.created_at)}, with{' '}
             {confirming.photo_paths.length} photo(s). This deletes the report, its responses and its photo files. It cannot be
             undone.
           </p>
@@ -104,7 +110,7 @@ export default async function AdminBlipsPage({
                 <th scope="col">Reports</th>
                 <th scope="col">Responses</th>
                 <th scope="col">Photos</th>
-                <th scope="col">Reporter phone</th>
+                <th scope="col">Reporter</th>
                 <th scope="col">Location</th>
                 <th scope="col">Action</th>
               </tr>
@@ -113,7 +119,13 @@ export default async function AdminBlipsPage({
               {blips.map((b) => (
                 <tr key={b.id}>
                   <th scope="row">
-                    {b.animal_type}, {b.need}
+                    {b.animal_type}, {needLabel(b.need)}
+                    {b.urgent ? <span className="tag"> urgent</span> : null}
+                    <div className="hint">
+                      {b.animal_count} animal{b.animal_count === 1 ? '' : 's'}
+                      {b.condition.length ? `, ${conditionLabels(b.condition).join(', ')}` : ''}
+                    </div>
+                    {b.landmark ? <div className="hint">Landmark: {b.landmark}</div> : null}
                     {b.description ? <div className="hint">{b.description}</div> : null}
                   </th>
                   <td>
@@ -134,7 +146,10 @@ export default async function AdminBlipsPage({
                       ))}
                     </div>
                   </td>
-                  <td>{b.contact_phone ?? ''}</td>
+                  <td>
+                    {b.reporter_name ?? ''}
+                    {b.contact_phone ? <div>{b.contact_phone}</div> : null}
+                  </td>
                   <td>{formatCoords(b.lat, b.lng)}</td>
                   <td>
                     <Link

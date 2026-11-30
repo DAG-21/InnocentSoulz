@@ -342,3 +342,33 @@ test('a server action called by a non-admin session is refused', async ({ page }
   expect(JSON.stringify(ok.headers)).not.toContain('/admin/login');
   expect(await state()).toBe(true);
 });
+
+test('admin lists lost blips with the new fields and labels the new alert kinds', async ({ page }) => {
+  const id = randomUUID();
+  await withDb(
+    (sql) => sql`insert into blips (id, location, animal_type, need, description, contact_phone, reporter_name, urgent, animal_count, condition, landmark)
+                 values (${id}, st_setsrid(st_makepoint(72.95, 19.2), 4326)::geography, 'e2eadmin-lost', 'lost', 'brown collar', '+15550777',
+                         'Asha Reporter', true, 2, ${['can_move', 'aggressive_or_scared']}, 'Opposite the blue gate')`,
+  );
+  const lostAlert = randomUUID();
+  const missedAlert = randomUUID();
+  await withDb(
+    (sql) => sql`insert into admin_alerts (id, blip_id, kind) values (${lostAlert}, ${id}, 'lost_animal_report'), (${missedAlert}, ${id}, 'no_helper_reached')`,
+  );
+
+  await loginAsAdmin(page);
+  await page.goto('/admin/blips');
+  const row = page.getByRole('row', { name: /e2eadmin-lost/ });
+  await expect(row).toContainText('Lost animal');
+  await expect(row).toContainText('urgent');
+  await expect(row).toContainText('2 animals');
+  await expect(row).toContainText('Can move, Aggressive or scared');
+  await expect(row).toContainText('Landmark: Opposite the blue gate');
+  await expect(row).toContainText('Asha Reporter');
+  await expect(row).toContainText('+15550777');
+
+  await page.goto('/admin/alerts');
+  await expect(page.getByRole('row', { name: /Lost animal reported/ })).toContainText('e2eadmin-lost, Lost animal');
+  await expect(page.getByRole('row', { name: /Helpers matched but none reached/ })).toBeVisible();
+  await withDb((sql) => sql`delete from admin_alerts where id in (${lostAlert}, ${missedAlert})`);
+});

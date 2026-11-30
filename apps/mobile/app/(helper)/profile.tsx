@@ -1,12 +1,13 @@
 import { signOutWithPushCleanup } from '../../lib/push';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Switch, Text, View } from 'react-native';
 import { Button, Field, FieldError, ServicesInput, colors, styles } from '../../components/ui';
 import { LocationCapture } from '../../components/LocationCapture';
 import { useApp } from '../../lib/app-context';
 import type { LatLng } from '../../lib/geo';
 import { fetchMyHelper, updateMyHelper, type HelperProfile } from '../../lib/helpers';
 import { HELPER_TYPE_LABELS } from '../../lib/labels';
+import { isLiveSharing, startLiveSharing, stopLiveSharing } from '../../lib/location';
 import { fieldErrors, profileFieldsSchema } from '../../lib/validation';
 
 export default function Profile() {
@@ -24,6 +25,33 @@ export default function Profile() {
   const [failure, setFailure] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Off at every app launch (never persisted); reflects the running session if we come back to this tab.
+  const [sharing, setSharing] = useState(isLiveSharing());
+  const [shareNote, setShareNote] = useState<string>();
+
+  const toggleSharing = async (on: boolean) => {
+    setShareNote(undefined);
+    if (!on) {
+      setSharing(false);
+      await stopLiveSharing(client);
+      return;
+    }
+    try {
+      const r = await startLiveSharing(client);
+      if (r.ok) setSharing(true);
+      else {
+        setSharing(false);
+        setShareNote(
+          r.reason === 'permission_denied'
+            ? 'Location permission is needed to share your live location. Allow location for this app in your phone settings, then try again.'
+            : 'Only helper accounts can share a live location.',
+        );
+      }
+    } catch (e) {
+      setSharing(false);
+      setShareNote(e instanceof Error ? e.message : 'Could not share your location.');
+    }
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -110,6 +138,21 @@ export default function Profile() {
             setSaved(false);
           }}
         />
+        <View style={{ marginBottom: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 16, fontWeight: '600', color: colors.text, flex: 1, marginRight: 12 }}>Share my live location</Text>
+            <Switch
+              accessibilityLabel="Share my live location"
+              value={sharing}
+              onValueChange={(v) => void toggleSharing(v)}
+            />
+          </View>
+          <Text style={{ fontSize: 14, color: colors.text, marginTop: 4 }}>
+            Shows an anonymous volunteer pin on the public map while this app is open. Off every time you start the app. It does not
+            change which alerts you get.
+          </Text>
+          {shareNote ? <FieldError message={shareNote} /> : null}
+        </View>
         <FieldError message={failure} />
         {saved ? (
           <Text accessibilityLiveRegion="polite" style={{ color: colors.ok, marginBottom: 8, fontSize: 15 }}>

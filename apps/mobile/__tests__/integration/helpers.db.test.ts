@@ -13,7 +13,17 @@ import {
   signUpHelper,
   updateMyHelper,
 } from '../../lib/helpers';
-import { claimBlip, fetchBlip, fetchInbox, markAttended, registerPushToken, unregisterPushToken } from '../../lib/blips';
+import {
+  claimBlip,
+  fetchBlip,
+  fetchInbox,
+  getBlipContact,
+  markAttended,
+  registerPushToken,
+  sendLivePosition,
+  stopSharingPosition,
+  unregisterPushToken,
+} from '../../lib/blips';
 import type { SignupInput } from '../../lib/validation';
 
 const URL = process.env.SUPABASE_URL ?? 'http://127.0.0.1:55321';
@@ -305,5 +315,67 @@ describe('push token lifecycle against the local stack', () => {
     await expect(registerPushToken(a.client, 'garbage')).rejects.toThrow(/invalid push token/);
     await expect(registerPushToken(a.client, `ExponentPushToken[${'x'.repeat(250)}]`)).rejects.toThrow(/invalid push token/);
     await expect(unregisterPushToken(newClient(), ta)).rejects.toThrow();
+  });
+});
+
+describe('claim-gated contact and live sharing against the local stack', () => {
+  const base = { lat: -46.0, lng: 168.0 + Math.random() * 5 };
+  async function newBlip(over: Record<string, unknown> = {}): Promise<string> {
+    const { data, error } = await admin
+      .from('blips')
+      .insert({
+        location: `SRID=4326;POINT(${base.lng} ${base.lat})`,
+        animal_type: 'dog',
+        need: 'injured',
+        contact_phone: '+91 90000 12345',
+        reporter_name: 'Reporter R',
+        ...over,
+      })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+    createdBlips.push(data.id);
+    return data.id;
+  }
+
+  it('returns phone and name only to the helper who claimed', async () => {
+    const a = await signUp('contact-a', { location: base });
+    const b = await signUp('contact-b', { location: base });
+    const id = await newBlip();
+
+    expect(await getBlipContact(a.client, id)).toBeNull(); // not claimed yet
+    await claimBlip(a.client, id);
+    expect(await getBlipContact(a.client, id)).toEqual({ phone: '+91 90000 12345', name: 'Reporter R' });
+    expect(await getBlipContact(b.client, id)).toBeNull();
+    await expect(getBlipContact(newClient(), id)).rejects.toThrow(/permission denied/); // anon: no execute grant
+
+    const inbox = await fetchInbox(a.client);
+    expect(JSON.stringify(inbox)).not.toMatch(/90000 12345|Reporter R/);
+  });
+
+  it('a claimed blip with no contact details yields an empty contact', async () => {
+    const a = await signUp('contact-c', { location: base });
+    const id = await newBlip({ contact_phone: null, reporter_name: null });
+    await claimBlip(a.client, id);
+    expect(await getBlipContact(a.client, id)).toEqual({});
+  });
+
+  it('sharing makes a public_live_helpers row and stopping removes it', async () => {
+    const a = await signUp('live-a', { type: 'volunteer', location: base });
+    const pt = { lat: base.lat + 0.001, lng: base.lng + 0.001 };
+    const near = async () =>
+      ((await newClient().from('public_live_helpers').select('type, lat, lng')).data ?? []).filter(
+        (r: any) => Math.abs(r.lat - pt.lat) < 1e-4 && Math.abs(r.lng - pt.lng) < 1e-4,
+      );
+
+    expect(await near()).toHaveLength(0);
+    await sendLivePosition(a.client, pt.lat, pt.lng);
+    const rows = await near();
+    expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0]).sort()).toEqual(['lat', 'lng', 'type']);
+    expect(rows[0].type).toBe('volunteer');
+    await stopSharingPosition(a.client);
+    expect(await near()).toHaveLength(0);
+    await expect(sendLivePosition(newClient(), pt.lat, pt.lng)).rejects.toThrow();
   });
 });
