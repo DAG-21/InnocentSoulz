@@ -312,12 +312,19 @@ main:has(> .map-screen) {
   background: #f1f4f6;
 }
 
-.locate-btn[aria-pressed='true'] {
-  color: #1a73e8;
-}
-
 .locate-btn[aria-busy='true'] svg {
   animation: locate-pulse 1s ease-in-out infinite;
+}
+
+.locate-btn:focus-visible {
+  outline: 3px solid #1d6fd8;
+  outline-offset: 2px;
+}
+
+/* The report modal covers the map: take the stack out of layout and the accessibility tree. */
+body[data-report-open] .locate-btn,
+body[data-report-open] .locate-note {
+  display: none;
 }
 
 .locate-btn:disabled {
@@ -345,7 +352,8 @@ main:has(> .map-screen) {
   max-width: min(18rem, calc(100% - 6.5rem));
   margin: 0;
   padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.3;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 0.5rem;
@@ -673,7 +681,8 @@ main:has(> .map-screen) {
   z-index: 3;
   left: 1rem;
   right: 1rem;
-  bottom: 5.25rem;
+  /* Above the whole bottom-right stack: New report (3.25rem) + locate (3rem) + gaps, with room for a 3-line note. */
+  bottom: 10rem;
   max-height: 55vh;
   max-height: 55dvh;
   overflow-y: auto;

@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { REPORT_MODAL_EVENT } from './LocateButton';
 import { ReportModal } from './ReportModal';
 
 /** Bottom-right "New report" button plus its modal. `?report=1` opens the modal on load. */
@@ -15,10 +14,9 @@ export default function NewReportButton() {
     if (new URLSearchParams(window.location.search).get('report') === '1') setOpen(true);
   }, []);
 
-  // The map's locate button unmounts while the modal covers the map.
+  // CSS hides the map's locate button (display: none) while the modal covers the map.
   useEffect(() => {
     document.body.toggleAttribute('data-report-open', open);
-    window.dispatchEvent(new CustomEvent(REPORT_MODAL_EVENT, { detail: { open } }));
     return () => document.body.removeAttribute('data-report-open');
   }, [open]);
 

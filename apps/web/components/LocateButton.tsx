@@ -10,10 +10,7 @@ import {
   locateZoom,
 } from '../lib/locate';
 
-type Phase = 'idle' | 'busy' | 'located';
-
-/** Window event NewReportButton raises while its modal covers the map. */
-export const REPORT_MODAL_EVENT = 'innocentsoulz:report-modal';
+type Phase = 'idle' | 'busy';
 
 /**
  * Bottom-right "Show my location" button (stacked above "New report") and the "Your location" marker.
@@ -30,19 +27,15 @@ export default function LocateButton({
 }) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [message, setMessage] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const aliveRef = useRef(true);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     aliveRef.current = true;
-    setModalOpen(document.body.hasAttribute('data-report-open'));
-    const onChange = (e: Event) => setModalOpen(!!(e as CustomEvent<{ open: boolean }>).detail?.open);
-    window.addEventListener(REPORT_MODAL_EVENT, onChange);
     return () => {
       aliveRef.current = false;
-      window.removeEventListener(REPORT_MODAL_EVENT, onChange);
       cleanupRef.current?.();
       markerRef.current?.remove();
       markerRef.current = null;
@@ -56,6 +49,7 @@ export default function LocateButton({
     cleanupRef.current = null;
     markerRef.current?.remove();
     markerRef.current = null;
+    busyRef.current = false;
     setPhase('idle');
   }, [ready]);
 
@@ -88,7 +82,7 @@ export default function LocateButton({
   };
 
   const locate = () => {
-    if (phase === 'busy') return;
+    if (busyRef.current) return;
     const map = mapRef.current;
     if (!map) return;
     onLocate();
@@ -97,24 +91,25 @@ export default function LocateButton({
       setMessage(LOCATE_FAILED_MESSAGE);
       return;
     }
+    busyRef.current = true;
     setPhase('busy');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         if (!aliveRef.current || mapRef.current !== map) return;
+        busyRef.current = false;
         place(map, pos);
-        setPhase('located');
+        setMessage('');
+        setPhase('idle');
       },
       (err) => {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current || mapRef.current !== map) return;
+        busyRef.current = false;
         setMessage(locateErrorMessage(err.code));
-        setPhase(markerRef.current ? 'located' : 'idle');
+        setPhase('idle');
       },
       LOCATE_OPTIONS,
     );
   };
-
-  // The report modal covers the map: unmount so the button is not reachable behind the dialog.
-  if (modalOpen) return null;
 
   return (
     <>
@@ -123,7 +118,6 @@ export default function LocateButton({
         className="locate-btn"
         aria-label="Show my location"
         aria-busy={phase === 'busy'}
-        aria-pressed={phase === 'located'}
         data-testid="locate-button"
         disabled={!ready}
         onClick={locate}

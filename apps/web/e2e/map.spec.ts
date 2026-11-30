@@ -476,7 +476,8 @@ test.describe('locate button', () => {
     await page.goto('/');
     const map = mapRegion(page);
     await expect(map).toHaveAttribute('data-lat', '19.0760');
-    await page.waitForTimeout(1000); // let the one-time auto-centre settle first
+    await expect.poll(async () => Number(await map.getAttribute('data-zoom'))).toBeCloseTo(11, 0);
+    await expect(map).toHaveAttribute('data-lng', '72.8777');
     await context.setGeolocation({ latitude: 28.6139, longitude: 77.209 }); // Delhi
     await expect(locate(page)).toBeEnabled();
     await locate(page).click();
@@ -486,7 +487,6 @@ test.describe('locate button', () => {
       .poll(async () => Number(await map.getAttribute('data-zoom')))
       .toBeGreaterThanOrEqual(15);
     await expect(page.getByRole('img', { name: 'Your location' })).toBeVisible();
-    await expect(locate(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(locate(page)).toHaveAttribute('aria-busy', 'false');
   });
 
@@ -503,7 +503,6 @@ test.describe('locate button', () => {
       await expect(map).toHaveAttribute('data-lng', '72.8777');
       await expect(page.getByRole('img', { name: 'Your location' })).toHaveCount(0);
       await expect(locate(page)).toHaveAttribute('aria-busy', 'false');
-      await expect(locate(page)).toHaveAttribute('aria-pressed', 'false');
     });
   });
 
@@ -537,9 +536,73 @@ test.describe('locate button', () => {
     await expect(locate(page)).toBeVisible();
     await page.getByRole('button', { name: 'New report' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(locate(page)).toHaveCount(0);
+    await expect(locate(page)).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Show my location' })).toHaveCount(0); // not in the accessibility tree
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(locate(page)).toBeVisible();
+  });
+
+  test.describe('detail cards on a phone', () => {
+    test.use({ permissions: [], viewport: { width: 390, height: 640 } });
+    const hits = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+    async function expectCardClear(page: Page, cardId: string) {
+      await locate(page).click(); // permission is off, so the note shows next to the button
+      const note = page.locator('.locate-note');
+      await expect(note).toBeVisible();
+      const card = page.getByTestId(cardId);
+      await expect(card).toBeVisible();
+      const boxes = {
+        card: await card.boundingBox(),
+        locate: await locate(page).boundingBox(),
+        report: await page.getByRole('button', { name: 'New report' }).boundingBox(),
+        note: await note.boundingBox(),
+      };
+      for (const [k, v] of Object.entries(boxes)) expect(v, k).toBeTruthy();
+      const { card: c, locate: l, report: r, note: n } = boxes as Record<string, NonNullable<typeof boxes.card>>;
+      expect(hits(c, l)).toBe(false);
+      expect(hits(c, r)).toBe(false);
+      expect(hits(c, n)).toBe(false);
+      expect(c.y).toBeGreaterThanOrEqual(0);
+      return card;
+    }
+
+    test('an open report card does not sit under the button stack', async ({ page }) => {
+      const type = uniqueType('Card Dog');
+      const blip = await seedBlip({ animalType: type });
+      try {
+        await page.goto('/');
+        await marker(page, type).click();
+        await expectCardClear(page, 'blip-details');
+      } finally {
+        await deleteBlip(blip.id);
+      }
+    });
+
+    test('an open place card keeps Call and Directions clickable', async ({ page }) => {
+      const name = uniqueType('Card Clinic');
+      await seedResource(name);
+      try {
+        await page.goto('/');
+        await page.getByRole('button', { name: new RegExp(`^${name},`) }).click();
+        const card = await expectCardClear(page, 'resource-details');
+        for (const link of [
+          card.getByRole('link', { name: `Call ${name}` }),
+          card.getByRole('link', { name: `Directions to ${name}` }),
+        ]) {
+          await link.scrollIntoViewIfNeeded();
+          const b = (await link.boundingBox())!;
+          const topIsLink = await link.evaluate((el, p) => {
+            const t = document.elementFromPoint(p.x, p.y);
+            return !!t && (el === t || el.contains(t));
+          }, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
+          expect(topIsLink).toBe(true);
+        }
+      } finally {
+        await withDb((sql) => sql`delete from resources where name = ${name}`);
+      }
+    });
   });
 });
