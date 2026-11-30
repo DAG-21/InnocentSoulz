@@ -2,7 +2,7 @@
 
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   MUMBAI,
   directionsUrl,
@@ -16,10 +16,18 @@ import {
   type PublicBlipRow,
 } from '../lib/map';
 import { createBlipPoller } from '../lib/blipPoller';
-import { fetchLiveHelpers, fetchResources, type LiveHelper, type MapResource } from '../lib/resources';
+import {
+  fetchLiveHelpers,
+  fetchResources,
+  matchesCategory,
+  type LiveHelper,
+  type MapResource,
+  type PlaceCategory,
+} from '../lib/resources';
 import { getSupabase } from '../lib/supabase';
 import LocateButton from './LocateButton';
 import MapLegend, { type LayerKey, type LayerVisibility } from './MapLegend';
+import MapSearch from './MapSearch';
 
 // MapLibre 6 derives its worker URL from its own module URL and only accepts http(s) URLs. Under webpack that URL
 // is file:// so the default is empty and the map fails with "Worker failed to load". Point it at the bundled asset.
@@ -46,12 +54,20 @@ const needLabel = (need: string) => NEED_LABEL[need] ?? need;
 
 const RESOURCE_LABEL: Record<string, string> = {
   hospital: 'Animal hospital',
-  clinic: 'Clinic',
-  ngo: 'NGO',
+  clinic: 'Animal clinic',
+  ngo: 'Animal NGO',
+  adoption: 'Adoption centre',
   ambulance: 'Animal ambulance',
   other: 'Animal help',
 };
-const RESOURCE_GLYPH: Record<string, string> = { hospital: 'H', clinic: 'C', ngo: 'N', ambulance: 'A', other: '+' };
+const RESOURCE_GLYPH: Record<string, string> = {
+  hospital: 'H',
+  clinic: 'C',
+  ngo: 'N',
+  adoption: 'R',
+  ambulance: 'A',
+  other: '+',
+};
 
 const CONDITION_LABEL: Record<string, string> = {
   conscious: 'Conscious',
@@ -62,7 +78,10 @@ const CONDITION_LABEL: Record<string, string> = {
 const blipLabel = (b: MapBlip) =>
   `${b.animalType}, ${b.need}${b.urgent ? ' (urgent)' : ''}, ${b.status}. Show details`;
 
-type Selection = { kind: 'blip'; id: string } | { kind: 'resource'; id: string } | { kind: 'helper' };
+type Selection =
+  | { kind: 'blip'; id: string }
+  | { kind: 'resource'; id: string }
+  | { kind: 'helper'; lat: number; lng: number };
 type Stored = { marker: maplibregl.Marker; el: HTMLButtonElement };
 
 const makeMarker = (map: maplibregl.Map, el: HTMLButtonElement, lng: number, lat: number): Stored => ({
@@ -82,6 +101,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
   const [helpers, setHelpers] = useState<LiveHelper[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [visible, setVisible] = useState<LayerVisibility>({ blips: true, resources: true, helpers: true });
+  const [category, setCategory] = useState<PlaceCategory>('all');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const userMovedRef = useRef(false); // a pan, zoom or locate click: the one-time auto-centre must not override it
@@ -270,7 +290,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
       el.className = 'marker helper-marker';
       el.setAttribute('data-testid', 'helper-marker');
       el.setAttribute('aria-label', 'Volunteer, sharing location now. Show details');
-      el.addEventListener('click', () => select({ kind: 'helper' }, el));
+      el.addEventListener('click', () => select({ kind: 'helper', lat: h.lat, lng: h.lng }, el));
       markers.set(key, makeMarker(map, el, h.lng, h.lat));
     }
     for (const [key, m] of markers) {
@@ -293,6 +313,67 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     if (shown) headingRef.current?.focus();
   }, [shown, selection]);
 
+  // The card opens just below the selected pin (above it when there is no room), follows the map as it moves, and the
+  // map is nudged once so both the pin and the card are on screen. Positions are written straight to the element.
+  const cardRef = useRef<HTMLElement | null>(null);
+  const anchor = selectedBlip
+    ? { lat: selectedBlip.lat, lng: selectedBlip.lng }
+    : selectedResource
+      ? { lat: selectedResource.lat, lng: selectedResource.lng }
+      : selection?.kind === 'helper'
+        ? { lat: selection.lat, lng: selection.lng }
+        : null;
+  const anchorLat = anchor?.lat;
+  const anchorLng = anchor?.lng;
+  useLayoutEffect(() => {
+    const map = mapRef.current;
+    if (!shown || !map || !cardRef.current || anchorLat === undefined || anchorLng === undefined) return;
+    let nudged = false;
+    const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+    const place = () => {
+      const el = cardRef.current;
+      if (!el) return;
+      const box = map.getContainer();
+      const W = box.clientWidth;
+      const H = box.clientHeight;
+      const phone = W < 768;
+      const topLimit = phone ? 172 : 132; // below the search bar and pills
+      const bottomLimit = H - (phone ? 160 : 16); // above the locate and New report buttons on phones
+      el.style.maxHeight = `${Math.max(140, bottomLimit - topLimit)}px`; // a tall card scrolls instead of covering controls
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const GAP = 18; // half a marker plus breathing room
+      const p = map.project([anchorLng, anchorLat]);
+      let top = p.y + GAP;
+      if (top + h > bottomLimit) {
+        const above = p.y - GAP - h;
+        top = above >= topLimit ? above : clamp(top, topLimit, bottomLimit - h);
+      }
+      el.style.left = `${clamp(p.x - w / 2, 8, W - w - 8)}px`;
+      el.style.top = `${top}px`;
+      el.style.visibility = 'visible';
+      if (!nudged) {
+        nudged = true;
+        const wantY = clamp(p.y, topLimit, bottomLimit - GAP - h);
+        const wantX = clamp(p.x, 24, W - 24);
+        const dx = wantX - p.x;
+        const dy = wantY - p.y;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+          userMovedRef.current = true;
+          const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          map.panBy([-dx, -dy], { duration: reduce ? 0 : 300 });
+        }
+      }
+    };
+    place();
+    map.on('move', place);
+    window.addEventListener('resize', place);
+    return () => {
+      map.off('move', place);
+      window.removeEventListener('resize', place);
+    };
+  }, [shown, selection, anchorLat, anchorLng, mapReady]);
+
   const closeCard = () => {
     setSelection(null);
     const el = returnFocusRef.current;
@@ -308,6 +389,37 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [shown]);
 
+  // Pills: show one kind of place and zoom to them. Picking the active pill again, or "All", shows everything.
+  const chooseCategory = (next: PlaceCategory) => {
+    setCategory(next);
+    if (selection?.kind === 'resource') {
+      const open = resources.find((r) => r.id === selection.id);
+      if (open && !matchesCategory(open.type, next)) setSelection(null);
+    }
+    const map = mapRef.current;
+    const matches = resources.filter((r) => matchesCategory(r.type, next));
+    if (next === 'all' || !map || matches.length === 0) return;
+    userMovedRef.current = true;
+    const duration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 600;
+    if (matches.length === 1) {
+      map.flyTo({ center: [matches[0]!.lng, matches[0]!.lat], zoom: 14, duration });
+      return;
+    }
+    const bounds = new maplibregl.LngLatBounds();
+    matches.forEach((r) => bounds.extend([r.lng, r.lat]));
+    map.fitBounds(bounds, { padding: { top: 180, bottom: 120, left: 40, right: 40 }, maxZoom: 14, duration });
+  };
+
+  // Search result: make sure its marker is visible, fly there and open its card.
+  const pickPlace = (r: MapResource, input: HTMLElement) => {
+    setCategory((c) => (matchesCategory(r.type, c) ? c : 'all'));
+    setVisible((v) => (v.resources ? v : { ...v, resources: true }));
+    userMovedRef.current = true;
+    const duration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 600;
+    mapRef.current?.flyTo({ center: [r.lng, r.lat], zoom: 16, duration });
+    select({ kind: 'resource', id: r.id }, input);
+  };
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
   const toggle = (key: LayerKey) => setVisible((v) => ({ ...v, [key]: !v[key] }));
   const worldClass = [
@@ -320,7 +432,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     .join(' ');
 
   return (
-    <div className={worldClass}>
+    <div className={worldClass} data-category={category}>
       <div
         ref={containerRef}
         className="map-canvas"
@@ -328,13 +440,14 @@ export default function WorldMap({ center }: { center?: LatLng }) {
         aria-label="Map of animals that need help"
         data-testid="world-map"
       />
+      <MapSearch resources={resources} category={category} onCategory={chooseCategory} onPick={pickPlace} />
       <LocateButton mapRef={mapRef} ready={mapReady} onLocate={() => (userMovedRef.current = true)} />
       <MapLegend visible={visible} counts={{ blips: blips.length, resources: resources.length, helpers: helpers.length }} onToggle={toggle} />
       <p role="status" className="map-note">
         {refreshFailed ? 'Could not refresh animals nearby. Retrying…' : ''}
       </p>
       {shown && selectedBlip && (
-        <section className="map-card" aria-label="Selected report" data-testid="blip-details">
+        <section ref={cardRef} className="map-card" aria-label="Selected report" data-testid="blip-details">
           <div className="card-head">
             <h2 ref={headingRef} tabIndex={-1}>
               {selectedBlip.animalType}: {needLabel(selectedBlip.need)}
@@ -380,7 +493,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
         </section>
       )}
       {shown && selectedResource && (
-        <section className="map-card" aria-label="Selected place" data-testid="resource-details">
+        <section ref={cardRef} className="map-card" aria-label="Selected place" data-testid="resource-details">
           <div className="card-head">
             <h2 ref={headingRef} tabIndex={-1}>
               {selectedResource.name}
@@ -411,7 +524,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
         </section>
       )}
       {shown && selectedHelper && (
-        <section className="map-card" aria-label="Selected volunteer" data-testid="helper-details">
+        <section ref={cardRef} className="map-card" aria-label="Selected volunteer" data-testid="helper-details">
           <div className="card-head">
             <h2 ref={headingRef} tabIndex={-1}>
               Volunteer, sharing location now

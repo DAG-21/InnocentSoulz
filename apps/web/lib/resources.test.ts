@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchLiveHelpers, fetchResources, type QueryClient } from './resources';
+import { fetchLiveHelpers, fetchResources, matchesCategory, searchResources, type MapResource, type QueryClient } from './resources';
 
 const clientReturning = (data: unknown, error: unknown = null): QueryClient => ({
   from: () => ({ select: () => Promise.resolve({ data, error }) }),
@@ -40,5 +40,49 @@ describe('fetchLiveHelpers', () => {
     );
     expect(out).toEqual([{ type: 'ngo', lat: 1, lng: 2, updatedAt: '2026-01-01T00:00:00Z' }]);
     expect(Object.keys(out[0]).sort()).toEqual(['lat', 'lng', 'type', 'updatedAt']);
+  });
+});
+
+const place = (id: string, type: MapResource['type'], name: string, address?: string): MapResource => ({
+  id,
+  type,
+  name,
+  ...(address ? { address } : {}),
+  lat: 19,
+  lng: 72,
+});
+
+describe('searchResources', () => {
+  const list = [
+    place('1', 'clinic', 'Posh Vets', 'Bandra West'),
+    place('2', 'ngo', 'Gamdevi Animal Shelter', 'Gamdevi'),
+    place('3', 'hospital', 'Tata Trust Small Animal Hospital', 'Mahalaxmi'),
+    place('4', 'adoption', 'Paws Home'),
+  ];
+  it('returns nothing for a blank query', () => {
+    expect(searchResources(list, '   ')).toEqual([]);
+  });
+  it('matches the name, case-insensitively', () => {
+    expect(searchResources(list, 'POSH').map((r) => r.id)).toEqual(['1']);
+  });
+  it('matches the address and requires every word', () => {
+    expect(searchResources(list, 'bandra posh').map((r) => r.id)).toEqual(['1']);
+    expect(searchResources(list, 'bandra tata')).toEqual([]);
+  });
+  it('matches the kind of place (vet finds clinics and hospitals)', () => {
+    expect(searchResources(list, 'vet').map((r) => r.id).sort()).toEqual(['1', '3']);
+  });
+  it('ranks name matches above address or kind matches and honours the limit', () => {
+    expect(searchResources(list, 'shelter').map((r) => r.id)).toEqual(['2', '4']);
+    expect(searchResources(list, 'animal', 1)).toHaveLength(1);
+  });
+});
+
+describe('matchesCategory', () => {
+  it('all matches everything, a kind matches only itself', () => {
+    expect(matchesCategory('clinic', 'all')).toBe(true);
+    expect(matchesCategory('clinic', 'clinic')).toBe(true);
+    expect(matchesCategory('clinic', 'ngo')).toBe(false);
+    expect(matchesCategory('other', 'hospital')).toBe(false);
   });
 });

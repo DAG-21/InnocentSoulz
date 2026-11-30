@@ -581,6 +581,29 @@ test.describe('locate button', () => {
       }
     });
 
+    test('an open report card opens right below its pin', async ({ page }) => {
+      const type = uniqueType('Anchor Dog');
+      const blip = await seedBlip({ animalType: type });
+      try {
+        await page.goto('/');
+        const pin = marker(page, type);
+        await pin.click();
+        const card = page.getByTestId('blip-details');
+        await expect(card).toBeVisible();
+        await expect.poll(async () => (await card.boundingBox())?.y ?? -1).toBeGreaterThan(0);
+        const p = (await pin.boundingBox())!;
+        const c = (await card.boundingBox())!;
+        // Just under the pin (or just above it when there is no room below), and horizontally over it.
+        const below = c.y >= p.y + p.height - 4 && c.y - (p.y + p.height) < 40;
+        const above = c.y + c.height <= p.y + 4 && p.y - (c.y + c.height) < 40;
+        expect(below || above).toBe(true);
+        expect(p.x + p.width / 2).toBeGreaterThanOrEqual(c.x);
+        expect(p.x + p.width / 2).toBeLessThanOrEqual(c.x + c.width);
+      } finally {
+        await deleteBlip(blip.id);
+      }
+    });
+
     test('an open place card keeps Call and Directions clickable', async ({ page }) => {
       const name = uniqueType('Card Clinic');
       await seedResource(name);

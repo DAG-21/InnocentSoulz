@@ -77,6 +77,19 @@ function Choice({
   );
 }
 
+/** A numbered card that groups related fields. The number is decoration only. */
+function Section({ step, title, children }: { step: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="rsec" aria-label={title}>
+      <div className="rsec-head" aria-hidden="true">
+        <span className="rsec-step">{step}</span>
+        <span className="rsec-title">{title}</span>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function Blocker({ title, children, onRetry }: { title: string; children: React.ReactNode; onRetry: () => void }) {
   return (
     <div role="alert" className="blocker">
@@ -385,6 +398,7 @@ export function ReportForm({
         }}
       >
         <div className="report-body">
+          <Section step={1} title="The situation">
           <fieldset className="field">
             <legend>What is happening?</legend>
             <div className="choices choices-3">
@@ -440,7 +454,7 @@ export function ReportForm({
             )}
           </fieldset>
 
-          <div className="field">
+          <div className={`field urgent-card${urgent && urgentOk ? ' is-on' : ''}${urgentOk ? '' : ' is-disabled'}`}>
             <label className={`switch${urgentOk ? '' : ' is-disabled'}`}>
               <input
                 type="checkbox"
@@ -468,7 +482,9 @@ export function ReportForm({
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+          </Section>
 
+          <Section step={2} title="Where it is">
           <div className="field">
             <label htmlFor="landmark">Nearest landmark or directions</label>
             <input
@@ -481,7 +497,11 @@ export function ReportForm({
             />
           </div>
 
-          <section className="location-status" aria-label="Your location" data-testid="location-status">
+          <section
+            className={`location-status${location ? ' is-found' : ''}`}
+            aria-label="Your location"
+            data-testid="location-status"
+          >
             <svg className="pin-preview" viewBox="0 0 48 48" aria-hidden="true">
               <rect width="48" height="48" rx="8" fill="#e6ecef" />
               <path d="M0 30 Q16 22 28 32 T48 26" fill="none" stroke="#cbd2d9" strokeWidth="3" />
@@ -501,9 +521,17 @@ export function ReportForm({
               )}
             </div>
           </section>
+          </Section>
 
-          <section aria-labelledby="photos-h" className="photo-section">
-            <h3 id="photos-h">Photos</h3>
+          <section aria-labelledby="photos-h" className="rsec photo-section">
+            <div className="rsec-head">
+              <span className="rsec-step" aria-hidden="true">
+                3
+              </span>
+              <h3 id="photos-h" className="rsec-title">
+                Photos
+              </h3>
+            </div>
             <p className="hint">
               At least one of the animal and one of the surroundings (up to {MAX_PHOTOS}). Taken with your camera.
             </p>
@@ -516,7 +544,7 @@ export function ReportForm({
               aria-label="Camera preview"
               onLoadedData={() => setCamera((c) => (c === 'starting' ? 'ready' : c))}
             />
-            <div className="row">
+            <div className="row photo-actions">
               <button
                 type="button"
                 className="btn"
@@ -550,6 +578,7 @@ export function ReportForm({
             {errors.photos && <p className="error">{errors.photos}</p>}
           </section>
 
+          <Section step={4} title="Contact and extras">
           <div className="field">
             <label htmlFor="contactPhone">Phone number (optional)</label>
             <input
@@ -642,6 +671,7 @@ export function ReportForm({
               </div>
             </div>
           </details>
+          </Section>
 
           <Turnstile siteKey={turnstileSiteKey} onToken={setToken} resetCount={resetCount} />
         </div>
