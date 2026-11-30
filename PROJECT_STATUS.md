@@ -17,7 +17,7 @@ Owner: Dhiren (GitHub org/user `DAG-21`, repo `InnocentSoulz`). Windows machine.
 
 ## Hosted backend (Supabase project `zhvtbnbqvymgmilmmqkc`, "InnocentSoulz", production)
 
-- Migrations 0001-0017 applied. Edge functions deployed: `create-blip`, `track-blip`, `notify-helpers`.
+- Migrations 0001-0018 applied. Edge functions deployed: `create-blip`, `track-blip`, `notify-helpers`.
 - Secrets set: `IP_HASH_SALT`, `TRACK_PROXY_SECRET`, `TURNSTILE_SECRET_KEY`. `ALLOWED_ORIGIN` is **not set** yet (functions accept any origin).
 - Cloudflare Turnstile widget exists; its hostname list must include `localhost` for local testing and the real domain later.
 - Local env files (gitignored, do not commit): `apps/web/.env.production.local` (hosted URL, functions URL, anon key, Turnstile site key, TRACK_PROXY_SECRET) and `supabase/functions/.env.production`.
@@ -38,10 +38,9 @@ Web (`apps/web`):
 - Other pages: `/track/<token>`, admin console (`/admin`, directory CSV import accepts types volunteer, clinic, doctor, ambulance, ngo only), analytics.
 - Edge functions and DB: see migrations 0014-0017 (new blip fields, `helper_live_locations`, `public_live_helpers`, `blip_contact` claim-gated, `public_resources`, lost-animal alert, purge job).
 
-### Admin place management (built, committed locally, migration NOT yet applied to production)
-- Migration `supabase/migrations/0018_admin_places.sql`: `admin_save_resource(id, type, name, phone, address, lat, lng)` (create or update; moving the pin by more than about 1 m removes the "(map pin is approximate)" note) and `admin_import_resources` now accepts `hospital` and `adoption`. pgTAP test `supabase/tests/admin_places.test.sql` (17 assertions, not run locally because of the port conflict). The SQL was proven on the hosted DB inside a rolled-back transaction, so it works but is **not applied yet**: apply with `npx supabase db push --remote --yes` after the owner agrees.
+### Admin place management (built; migration 0018 applied to production on 2026-12-01)
+- Migration `supabase/migrations/0018_admin_places.sql`: `admin_save_resource(id, type, name, phone, address, lat, lng)` (create or update; moving the pin by more than about 1 m removes the "(map pin is approximate)" note) and `admin_import_resources` now accepts `hospital` and `adoption`. pgTAP test `supabase/tests/admin_places.test.sql` (17 assertions, not run locally because of the port conflict). It was applied to the hosted project with `npx supabase db push --remote --yes` and checked (function present, anon cannot execute it, the 45 places untouched).
 - Web: `/admin/directory` now has search and kind filter, "Add a place", Edit per row, an "approximate" badge; `/admin/directory/new` and `/admin/directory/[id]` use `PlaceForm.tsx` plus `PinPicker.tsx` (click the map, drag the pin, or paste "lat, lng" from Google Maps). Logic and tests in `lib/admin/places.ts` / `places.test.ts`; CSV import accepts the new kinds. New e2e test in `e2e/admin.spec.ts` (not run yet).
-- Until the migration is applied, saving a place from the admin UI will fail on the hosted project (the function does not exist there).
 
 Mobile (`apps/mobile`): Expo helper app with foreground live-location sharing (off by default), push alerts, contact shown only after claiming.
 
@@ -58,7 +57,7 @@ Docs: `docs/deploy.md` (deploy and helper-removal runbook), `README.md`, `apps/w
 
 1. **Create the first admin account.** Waiting on the owner's email ("will provide later"). Plan: fetch the service-role key via the Supabase CLI, run `apps/web/scripts/make-admin.mjs <email> [password]` with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, show the generated password once, never commit or store the key.
 2. **Run the full test suite** (`bash scripts/ci-local.sh`, 17 steps) once local Supabase ports are free; fix anything the redesign broke.
-3. **Apply migration 0018, then fix the pins in the admin UI.** 45 pins are approximate (the admin can now drag each pin to its exact spot); Mumbai has far more vets. Best path: a Google Places API key (owner creates it) for exact coordinates and a fuller list; or the owner supplies verified coordinates/CSVs. Scraping Google Maps is not allowed. The admin CSV import should be extended to accept `hospital` and `adoption` types (the map already supports them). No adoption centres or ambulances exist yet.
+3. **Fix the pins in the admin UI (needs the admin account).** 45 pins are approximate (the admin can now drag each pin to its exact spot); Mumbai has far more vets. Best path: a Google Places API key (owner creates it) for exact coordinates and a fuller list; or the owner supplies verified coordinates/CSVs. Scraping Google Maps is not allowed. The admin CSV import should be extended to accept `hospital` and `adoption` types (the map already supports them). No adoption centres or ambulances exist yet.
 4. **Domain and deploy.** Domain purchase is delayed. Then: deploy the site (e.g. Vercel, needs the owner's login), add the domain to the Turnstile hostname list, set `ALLOWED_ORIGIN` on the functions, check Supabase Auth settings (email confirmation, password length, CAPTCHA).
 5. **Helper app on a real device**: real Expo `projectId` (EAS), real-device testing, GitHub Actions first run.
 6. **Before real users**: decide helper verification (the real fix for phone harvesting by fake helpers), a real fallback helpline number, background live location (post-launch).
