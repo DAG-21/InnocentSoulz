@@ -1,6 +1,6 @@
 # web
 
-Next.js (App Router) site: public pages plus the reporter flow at `/report`.
+Next.js (App Router) site: public pages plus the reporter flow, a modal over the map on the home page (`/report` redirects to `/?report=1`).
 
 ## Environment
 
@@ -70,7 +70,7 @@ Stop afterwards with `npx --yes supabase stop`.
 Admin pages: overview counts, blips (filter active / stale / attended, details, photos, remove with a confirmation
 step), alerts (resolve), helpers (read-only; verify/reject is deferred), directory (CSV import and delete) and settings
 (`alert_radius_m` 100..50000, `duplicate_radius_m` 0..1000; matching reads the `settings` table, so changes apply
-immediately). Admin is the only place reporter and helper phone numbers are shown. Pages are `noindex`, `no-store`
+immediately). Admin shows reporter and helper phone numbers; the only other place a reporter phone appears is the helper app, to a helper who has claimed that blip (`blip_contact`). Pages are `noindex`, `no-store`
 and `X-Frame-Options: DENY` (`next.config.mjs`).
 
 **Identity.** An admin is a Supabase Auth user whose `app_metadata.role` is `admin` (the same claim `is_admin()` in the

@@ -306,11 +306,12 @@ app works.
   "Helpers matched but none reached" (helpers matched but no push was delivered: no push tokens, or every push failed).
   Action for both: phone nearby resources from the blip details page, or widen the radius, then Resolve. The reporter's
   tracking page says plainly when nobody was reached and that staff were notified.
-- **Removing or disabling an abusive helper.** Do not just run `update public.helpers set status = 'rejected'` in the
-  SQL editor: the trigger `helpers_guard_status` (migrations 0001 and 0002) raises `42501 only admins can change helper
-  status` unless `is_admin()` is true (JWT `app_metadata.role = 'admin'`) or the caller is the service role,
-  `postgres` or `supabase_admin`. The SQL editor session carries no admin JWT, so that update can fail depending on
-  the role it runs as. `[UNVERIFIED on the hosted project]`
+- **Removing or disabling an abusive helper.** The trigger `helpers_guard_status` (migrations 0001 and 0002) raises
+  `42501 only admins can change helper status` unless `is_admin()` is true (JWT `app_metadata.role = 'admin'`), the
+  JWT role is `service_role`, or `current_user` is `postgres`, `supabase_admin` or `service_role`. The SQL editor
+  normally runs as `postgres`, so by the code the plain `update public.helpers set status = 'rejected' where id =
+  '<user uuid>';` should work there; try it first. Use the trigger-disable transaction in option 2 only if it raises
+  `42501`. `[UNVERIFIED on the hosted project]`
   1. **Primary path: delete the user.** Supabase dashboard > Authentication > Users > the helper > Delete user. This
      cascades to `helpers`, `push_tokens`, `blip_responses` and `helper_live_locations` (via `helpers`), so they stop
      being alerted and disappear from the live map at once. It fails (foreign key) while the user is `blips.attended_by`
@@ -320,8 +321,10 @@ app works.
      `update public.blips set attended_by = null where attended_by = '<user uuid>';` (this loses who attended them) and
      then delete the user.
   2. **Disable without deleting.** Ban the user (Authentication > Users > Ban user; blocks sign-in and token refresh,
-     but a session can stay valid for up to the JWT lifetime), then in the SQL editor run one transaction that
-     switches the guard trigger off only for this change:
+     but a session can stay valid for up to the JWT lifetime), then run the plain update above. Only if it raises
+     `42501`, run this one transaction, which switches the guard trigger off just for this change. Caution: `alter table
+     ... disable trigger` takes a lock on `helpers` for the whole transaction, so run it exactly as written, scoped to
+     one id, and confirm the update reports `UPDATE 1` before the `commit` (otherwise `rollback`):
 
          begin;
          alter table public.helpers disable trigger helpers_guard_status;
