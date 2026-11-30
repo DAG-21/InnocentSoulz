@@ -467,3 +467,79 @@ test('the new-report slot holds the New report button', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#new-report-slot').getByRole('button', { name: 'New report' })).toBeVisible();
 });
+
+test.describe('locate button', () => {
+  const mapRegion = (page: Page) => page.getByRole('region', { name: 'Map of animals that need help' });
+  const locate = (page: Page) => page.getByRole('button', { name: 'Show my location' });
+
+  test('moves the map to the device location and shows the Your location marker', async ({ page, context }) => {
+    await page.goto('/');
+    const map = mapRegion(page);
+    await expect(map).toHaveAttribute('data-lat', '19.0760');
+    await page.waitForTimeout(1000); // let the one-time auto-centre settle first
+    await context.setGeolocation({ latitude: 28.6139, longitude: 77.209 }); // Delhi
+    await expect(locate(page)).toBeEnabled();
+    await locate(page).click();
+    await expect(map).toHaveAttribute('data-lat', '28.6139');
+    await expect(map).toHaveAttribute('data-lng', '77.2090');
+    await expect
+      .poll(async () => Number(await map.getAttribute('data-zoom')))
+      .toBeGreaterThanOrEqual(15);
+    await expect(page.getByRole('img', { name: 'Your location' })).toBeVisible();
+    await expect(locate(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(locate(page)).toHaveAttribute('aria-busy', 'false');
+  });
+
+  test.describe('permission denied', () => {
+    test.use({ permissions: [] });
+    test('shows a status message and the map stays put', async ({ page }) => {
+      await page.goto('/');
+      const map = mapRegion(page);
+      await expect(map).toHaveAttribute('data-lat', '19.0760');
+      await expect(locate(page)).toBeEnabled();
+      await locate(page).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Location permission is off' })).toBeVisible();
+      await expect(map).toHaveAttribute('data-lat', '19.0760');
+      await expect(map).toHaveAttribute('data-lng', '72.8777');
+      await expect(page.getByRole('img', { name: 'Your location' })).toHaveCount(0);
+      await expect(locate(page)).toHaveAttribute('aria-busy', 'false');
+      await expect(locate(page)).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  for (const width of [390, 1280]) {
+    test(`sits above New report without overlap at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/');
+      await expect(locate(page)).toBeVisible();
+      const a = await locate(page).boundingBox();
+      const b = await page.getByRole('button', { name: 'New report' }).boundingBox();
+      expect(a && b).toBeTruthy();
+      if (!a || !b) return;
+      expect(a.width).toBe(48);
+      expect(a.height).toBe(48);
+      const intersects = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      expect(intersects).toBe(false);
+      expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+      for (const r of [a, b]) {
+        expect(r.x).toBeGreaterThanOrEqual(0);
+        expect(r.y).toBeGreaterThanOrEqual(0);
+        expect(r.x + r.width).toBeLessThanOrEqual(width);
+        expect(r.y + r.height).toBeLessThanOrEqual(800);
+      }
+      expect(width - (a.x + a.width)).toBe(16); // same right gutter as New report
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    });
+  }
+
+  test('is not available while the report modal is open', async ({ page }) => {
+    await page.goto('/');
+    await expect(locate(page)).toBeVisible();
+    await page.getByRole('button', { name: 'New report' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(locate(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(locate(page)).toBeVisible();
+  });
+});

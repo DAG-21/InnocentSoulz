@@ -18,6 +18,7 @@ import {
 import { createBlipPoller } from '../lib/blipPoller';
 import { fetchLiveHelpers, fetchResources, type LiveHelper, type MapResource } from '../lib/resources';
 import { getSupabase } from '../lib/supabase';
+import LocateButton from './LocateButton';
 import MapLegend, { type LayerKey, type LayerVisibility } from './MapLegend';
 
 // MapLibre 6 derives its worker URL from its own module URL and only accepts http(s) URLs. Under webpack that URL
@@ -83,6 +84,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
   const [visible, setVisible] = useState<LayerVisibility>({ blips: true, resources: true, helpers: true });
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const userMovedRef = useRef(false); // a pan, zoom or locate click: the one-time auto-centre must not override it
 
   // Create the map once. DOM markers keep blips visible even if the tile style fails to load (offline).
   useEffect(() => {
@@ -111,14 +113,14 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     publish();
     map.on('move', publish);
 
-    let userMoved = false;
+    userMovedRef.current = false;
     map.on('movestart', (e) => {
-      if ((e as { originalEvent?: unknown }).originalEvent) userMoved = true;
+      if ((e as { originalEvent?: unknown }).originalEvent) userMovedRef.current = true;
     });
     if (!center && typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          if (!userMoved) map.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude] });
+          if (!userMovedRef.current) map.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude] });
         },
         () => {}, // denied or unavailable: stay on Mumbai
         { timeout: 8000, maximumAge: 300_000 },
@@ -326,6 +328,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
         aria-label="Map of animals that need help"
         data-testid="world-map"
       />
+      <LocateButton mapRef={mapRef} ready={mapReady} onLocate={() => (userMovedRef.current = true)} />
       <MapLegend visible={visible} counts={{ blips: blips.length, resources: resources.length, helpers: helpers.length }} onToggle={toggle} />
       <p role="status" className="map-note">
         {refreshFailed ? 'Could not refresh animals nearby. Retrying…' : ''}
