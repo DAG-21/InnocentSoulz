@@ -1,4 +1,4 @@
-import { HELPER_TYPES } from 'shared';
+import { PLACE_TYPES } from './places';
 
 export const MAX_CSV_BYTES = 256 * 1024;
 export const MAX_CSV_ROWS = 1000;
@@ -126,8 +126,8 @@ export function validateResourceCsv(text: string): ResourceCsvResult {
     const name = get('name');
     const latRaw = get('lat');
     const lngRaw = get('lng');
-    if (!(HELPER_TYPES as readonly string[]).includes(type)) {
-      fail(`Unknown type "${get('type')}" (use ${HELPER_TYPES.join(', ')}).`);
+    if (!(PLACE_TYPES as readonly string[]).includes(type)) {
+      fail(`Unknown type "${get('type')}" (use ${PLACE_TYPES.join(', ')}).`);
     } else if (name === '' || name.length > 200) {
       fail('Name is required (200 characters at most).');
     } else if (!NUMBER.test(latRaw) || Math.abs(Number(latRaw)) > 90) {

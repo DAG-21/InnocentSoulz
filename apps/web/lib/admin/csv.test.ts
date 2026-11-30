@@ -104,3 +104,11 @@ clinic,B,,,1,3`);
     expect(validateResourceCsv(HEADER).rows).toEqual([]);
   });
 });
+
+describe('validateResourceCsv place kinds', () => {
+  it('accepts hospital and adoption', () => {
+    const r = validateResourceCsv(['type,name,phone,address,lat,lng', 'hospital,H,,,19.1,72.8', 'adoption,A,,,19.2,72.9'].join('\n'));
+    expect(r.errors).toEqual([]);
+    expect(r.rows.map((x) => x.type)).toEqual(['hospital', 'adoption']);
+  });
+});
