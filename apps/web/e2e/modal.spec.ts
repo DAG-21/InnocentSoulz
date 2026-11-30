@@ -60,7 +60,11 @@ test('/report redirects to /?report=1, which opens the modal, and closing clears
 
 test('Tab and Shift+Tab never leave the dialog', async ({ page }) => {
   await openModal(page);
-  const inside = () => page.evaluate(() => document.querySelector('[role="dialog"]')!.contains(document.activeElement));
+  const inside = () =>
+    page.evaluate(() => {
+      const ok = document.querySelector('[role="dialog"]')!.contains(document.activeElement);
+      return ok || `outside: ${document.activeElement?.tagName} ${document.activeElement?.className}`;
+    });
   for (let i = 0; i < 45; i++) {
     await page.keyboard.press('Tab');
     expect(await inside()).toBe(true);
@@ -219,6 +223,7 @@ test('a lost report creates a blip and an admin alert, alerts no helpers, and sa
   try {
     await expect(dialog.getByTestId('lost-copy')).toContainText(/no helpers are alerted/i);
     await expect(dialog.getByTestId('lost-copy')).toContainText(/staff were notified/i);
+    await expect(dialog.getByTestId('nearest-resources')).not.toContainText(/could be reached|still alerting/i);
     const blips = await withDb((sql) => sql`select need, urgent from blips where id = ${body.blipId}`);
     expect(blips[0]).toMatchObject({ need: 'lost', urgent: false });
     await expect
@@ -231,6 +236,115 @@ test('a lost report creates a blip and an admin alert, alerts no helpers, and sa
   } finally {
     await withDb((sql) => sql`delete from blips where id = ${body.blipId}`);
   }
+});
+
+/** Records every camera track the page opens, so tests can assert they are stopped. */
+async function trackCameraTracks(page: Page, delayMs = 0) {
+  await page.addInitScript((delay) => {
+    const w = window as unknown as { __tracks: MediaStreamTrack[] };
+    w.__tracks = [];
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      if (delay) await new Promise((r) => setTimeout(r, delay));
+      const stream = await original(c);
+      w.__tracks.push(...stream.getTracks());
+      return stream;
+    };
+  }, delayMs);
+}
+const trackStates = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __tracks: MediaStreamTrack[] }).__tracks.map((t) => t.readyState));
+
+test('a clean draft closes at once via Close and via Esc, and the camera is switched off', async ({ page }) => {
+  await trackCameraTracks(page);
+  const dialog = await openModal(page);
+  await expect(dialog.getByRole('button', { name: 'Send report' })).toBeEnabled();
+  expect((await trackStates(page)).some((s) => s === 'live')).toBe(true);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect.poll(async () => (await trackStates(page)).every((s) => s === 'ended')).toBe(true);
+
+  await page.getByRole('button', { name: 'New report' }).click();
+  await expect(page.getByRole('dialog', { name: 'New report' })).toBeVisible();
+  await expect.poll(async () => (await trackStates(page)).some((s) => s === 'live')).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(async () => (await trackStates(page)).every((s) => s === 'ended')).toBe(true);
+});
+
+test('a dirty draft asks before closing: Keep editing keeps everything, Discard closes and stops the camera', async ({
+  page,
+}) => {
+  await trackCameraTracks(page);
+  const dialog = await openModal(page);
+  await takePhotos(page);
+  await dialog.getByLabel('Describe what you see').fill('Limping near the gate');
+
+  await page.keyboard.press('Escape');
+  const confirm = page.getByRole('alertdialog', { name: 'Discard this report?' });
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  await confirm.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Describe what you see')).toHaveValue('Limping near the gate');
+  await expect(page.getByTestId('photo')).toHaveCount(2);
+
+  await dialog.getByRole('button', { name: 'Close' }).click(); // Close asks too
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape'); // Esc on the confirm means keep editing
+  await expect(confirm).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await confirm.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New report' })).toBeFocused();
+  await expect.poll(async () => (await trackStates(page)).every((s) => s === 'ended')).toBe(true);
+});
+
+test('a backdrop click does not close the dialog', async ({ page }) => {
+  await openModal(page);
+  await page.mouse.click(5, 5);
+  await expect(page.getByRole('dialog', { name: 'New report' })).toBeVisible();
+});
+
+test('the beforeunload guard is only on while the draft is dirty', async ({ page }) => {
+  const dialog = await openModal(page);
+  const prevented = () =>
+    page.evaluate(() => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    });
+  expect(await prevented()).toBe(false);
+  await dialog.getByLabel('Describe what you see').fill('x');
+  await expect.poll(prevented).toBe(true);
+  await dialog.getByLabel('Describe what you see').fill('');
+  await expect.poll(prevented).toBe(false);
+  await dialog.getByLabel('Describe what you see').fill('x');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await prevented()).toBe(false);
+});
+
+test('closing the dialog while getUserMedia is still pending stops the late stream', async ({ page }) => {
+  await trackCameraTracks(page, 2500);
+  await openModal(page);
+  expect(await trackStates(page)).toEqual([]); // camera request still pending
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(async () => (await trackStates(page)).length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await trackStates(page)).every((s) => s === 'ended')).toBe(true);
+});
+
+test('when the human check is pending, a line next to Send says why it is disabled', async ({ page }) => {
+  await page.route('**/challenges.cloudflare.com/**', (route) => route.abort('blockedbyclient'));
+  const dialog = await openModal(page);
+  await expect(dialog.getByRole('button', { name: 'Send report' })).toBeDisabled();
+  await expect(dialog.getByTestId('send-reason')).toContainText('Complete the check above to send');
 });
 
 // Visual check: set MODAL_SHOT_DIR to keep the images somewhere stable, otherwise they go in the test output dir.

@@ -30,10 +30,12 @@ export default function NearestResources({
   lat,
   lng,
   helpersReached,
+  need,
 }: {
   lat: number;
   lng: number;
   helpersReached?: HelpersReached;
+  need?: string;
 }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
 
@@ -57,7 +59,7 @@ export default function NearestResources({
         {state.kind === 'loading' && <p className="hint">Looking for clinics, NGOs and ambulances near the animal…</p>}
         {state.kind === 'error' && <p role="alert">We could not load nearby help right now. Please try again later.</p>}
         {state.kind === 'done' && state.items.length === 0 && (
-          <p>{noResourcesText(helpersReached)}</p>
+          <p>{noResourcesText(helpersReached, need)}</p>
         )}
       </div>
       {state.kind === 'done' && state.items.length > 0 && (

@@ -98,7 +98,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
           ))}
         </ul>
       )}
-      <NearestResources lat={t.lat} lng={t.lng} helpersReached={t.helpersReached} />
+      <NearestResources lat={t.lat} lng={t.lng} helpersReached={t.helpersReached} need={t.need} />
     </>
   );
 }

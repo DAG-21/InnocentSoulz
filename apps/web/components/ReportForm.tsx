@@ -89,7 +89,7 @@ function Blocker({ title, children, onRetry }: { title: string; children: React.
   );
 }
 
-export function ReportForm() {
+export function ReportForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
   const turnstileSiteKey = resolveTurnstileSiteKey(process.env.NEXT_PUBLIC_TURNSTILE_SITEKEY, process.env.NODE_ENV);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
@@ -132,6 +132,23 @@ export function ReportForm() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string | null>(null);
   const [done, setDone] = useState<{ token: string; need: NeedType; lat: number; lng: number } | null>(null);
+
+  // A draft is dirty once anything was typed, chosen away from the defaults, or photographed.
+  const dirty =
+    !done &&
+    !existing &&
+    (photos.length > 0 ||
+      animal !== '' ||
+      need !== 'injured' ||
+      urgent ||
+      animalCount !== 1 ||
+      condition.length > 0 ||
+      [otherAnimal, description, landmark, reporterName, contactPhone, stillThere, canStay].some((v) => v.trim() !== ''));
+  const onDirtyRef = useRef(onDirtyChange);
+  onDirtyRef.current = onDirtyChange;
+  useEffect(() => {
+    onDirtyRef.current?.(dirty);
+  }, [dirty]);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -297,7 +314,7 @@ export function ReportForm() {
           <span className="sr">Tracking link: </span>
           <code className="track-url">{trackHref}</code>
         </p>
-        <NearestResources lat={done.lat} lng={done.lng} helpersReached={done.need === 'lost' ? false : undefined} />
+        <NearestResources lat={done.lat} lng={done.lng} need={done.need} />
       </div>
     );
   }
@@ -631,6 +648,11 @@ export function ReportForm() {
                 Try again
               </button>
             </div>
+          )}
+          {!token && !sending && camera === 'ready' && gps === 'ready' && (
+            <p className="hint" data-testid="send-reason">
+              Complete the check above to send.
+            </p>
           )}
           <button
             type="submit"

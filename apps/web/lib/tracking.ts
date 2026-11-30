@@ -14,8 +14,9 @@ export function statusText(status: TrackStatus, helpersReached: HelpersReached, 
   return 'Open. We are alerting nearby helpers.';
 }
 
-export function noResourcesText(helpersReached: HelpersReached): string {
+export function noResourcesText(helpersReached: HelpersReached, need?: string): string {
   const base = 'We do not have clinics, NGOs or ambulances listed yet.';
+  if (need === 'lost') return `${base} No helpers are alerted for a lost animal. Our staff have been notified.`;
   if (helpersReached === true) return `${base} Helpers have been alerted.`;
   if (helpersReached === false) return `${base} No helper could be reached yet, and our staff have been notified.`;
   return `${base} We are still alerting helpers.`;

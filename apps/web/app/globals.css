@@ -1186,3 +1186,39 @@ main:has(> .admin-shell) {
 .track-url {
   word-break: break-all;
 }
+
+.report-dialog {
+  position: relative;
+}
+
+.report-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.report-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(255, 253, 249, 0.92);
+  border-radius: inherit;
+}
+
+.report-confirm-card {
+  width: 100%;
+  max-width: 22rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 20px rgba(31, 41, 51, 0.25);
+}
+
+.report-confirm-card h3 {
+  margin: 0 0 0.25rem;
+}
