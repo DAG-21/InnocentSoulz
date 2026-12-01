@@ -17,7 +17,7 @@ Owner: Dhiren (GitHub org/user `DAG-21`, repo `InnocentSoulz`). Windows machine.
 
 ## Hosted backend (Supabase project `zhvtbnbqvymgmilmmqkc`, "InnocentSoulz", production)
 
-- Migrations 0001-0018 applied. Edge functions deployed: `create-blip`, `track-blip`, `notify-helpers`.
+- Migrations 0001-0019 applied. Edge functions deployed: `create-blip`, `track-blip`, `notify-helpers`.
 - Secrets set: `IP_HASH_SALT`, `TRACK_PROXY_SECRET`, `TURNSTILE_SECRET_KEY`. `ALLOWED_ORIGIN` is **not set** yet (functions accept any origin).
 - Cloudflare Turnstile widget exists; its hostname list must include `localhost` for local testing and the real domain later.
 - Local env files (gitignored, do not commit): `apps/web/.env.production.local` (hosted URL, functions URL, anon key, Turnstile site key, TRACK_PROXY_SECRET) and `supabase/functions/.env.production`.
@@ -41,6 +41,11 @@ Web (`apps/web`):
 ### Admin place management (built; migration 0018 applied to production on 2026-12-01)
 - Migration `supabase/migrations/0018_admin_places.sql`: `admin_save_resource(id, type, name, phone, address, lat, lng)` (create or update; moving the pin by more than about 1 m removes the "(map pin is approximate)" note) and `admin_import_resources` now accepts `hospital` and `adoption`. pgTAP test `supabase/tests/admin_places.test.sql` (17 assertions, not run locally because of the port conflict). It was applied to the hosted project with `npx supabase db push --remote --yes` and checked (function present, anon cannot execute it, the 45 places untouched).
 - Web: `/admin/directory` now has search and kind filter, "Add a place", Edit per row, an "approximate" badge; `/admin/directory/new` and `/admin/directory/[id]` use `PlaceForm.tsx` plus `PinPicker.tsx` (click the map, drag the pin, or paste "lat, lng" from Google Maps). Logic and tests in `lib/admin/places.ts` / `places.test.ts`; CSV import accepts the new kinds. New e2e test in `e2e/admin.spec.ts` (not run yet).
+
+### Coming-soon page for animalrescue.online (built; NOT live yet)
+- Source: `site/coming-soon/` (static HTML/CSS/JS; artwork from `data/AnimalRescue.online Coming Soon.png`, cleaned and split by `site/build_assets.py` so all text is real HTML). Phone layout shows the tree and the dog and cat.
+- "Notify Me" posts to the Supabase RPC `join_waitlist` (migration 0019, applied to production). Emails land in `public.waitlist` (not readable by anyone but admins). Read them with `npx supabase db query --remote --read-only "select email, created_at from public.waitlist order by created_at"`.
+- Hosting is NOT done. The domain's nameservers are GoDaddy's (`ns53/ns54.domaincontrol.com`); it currently shows a GoDaddy parked page. Plan was GitHub Pages from a new public repo `DAG-21/animalrescue-online` (a copy of `site/coming-soon/` including the `CNAME` file), then set at GoDaddy DNS: four A records for `@` to 185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153, and CNAME `www` to `dag-21.github.io`; then enable "Enforce HTTPS" in the repo's Pages settings. Creating the public repo was blocked by the permission classifier; the owner must allow it or pick another host (Cloudflare Pages, Netlify, GoDaddy hosting). Only the owner can edit GoDaddy DNS.
 
 Mobile (`apps/mobile`): Expo helper app with foreground live-location sharing (off by default), push alerts, contact shown only after claiming.
 
