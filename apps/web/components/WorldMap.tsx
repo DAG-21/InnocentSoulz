@@ -122,7 +122,8 @@ export default function WorldMap({ center }: { center?: LatLng }) {
     });
     mapRef.current = map;
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    // Added after the attribution so the zoom buttons stack just above it, at the bottom left.
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
     map.on('error', () => {}); // tile/style failures are cosmetic (markers are DOM); only data failures are announced
     const publish = () => {
       const c = map.getCenter();

@@ -443,7 +443,7 @@ for (const [width, height] of [
       await expect(page.getByTestId('helper-marker').first()).toBeVisible();
       expect(await noHorizontalScroll(page)).toBe(true);
       const gutters = await page.evaluate(() => {
-        const brand = document.querySelector('.brand')!.getBoundingClientRect();
+        const brand = document.querySelector('.map-search')!.getBoundingClientRect();
         const legend = document.querySelector('.legend')!.getBoundingClientRect();
         return { left: brand.left, right: window.innerWidth - legend.right };
       });

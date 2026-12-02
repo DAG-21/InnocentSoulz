@@ -43,12 +43,13 @@ export default function MapLegend({
         ref={buttonRef}
         type="button"
         className="map-chip"
+        aria-label="Legend"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="legend-icon" aria-hidden="true" />
-        Legend
+        <span className="legend-text">Legend</span>
       </button>
       <div id={panelId} className="legend-panel" hidden={!open} role="group" aria-label="Map layers">
         <ul>
