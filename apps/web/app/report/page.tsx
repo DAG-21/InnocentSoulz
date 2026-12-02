@@ -1,19 +1,6 @@
-import { ReportForm } from '../../components/ReportForm';
+import { redirect } from 'next/navigation';
 
-export const metadata = {
-  title: 'Report an animal in need',
-  description: 'Take a photo, share your location and alert nearby rescuers in one tap.',
-};
-
+// Reporting now happens in a modal over the map. Keep old links and the no-JS fallback working.
 export default function ReportPage() {
-  return (
-    <>
-      <h1>Report an animal in need</h1>
-      <p>
-        Use this page at the scene. We need your camera and location so helpers can find the animal. Nothing is sent
-        until you tap Send report.
-      </p>
-      <ReportForm />
-    </>
-  );
+  redirect('/?report=1');
 }

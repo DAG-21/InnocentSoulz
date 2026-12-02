@@ -60,6 +60,13 @@ describe('track-blip', () => {
     expect(body.lng).toBeCloseTo(77.59);
   });
 
+  it('never exposes the reporter phone or name', async () => {
+    await sql`update blips set reporter_name = 'Asha Reporter', urgent = true, landmark = 'blue gate' where id = ${BLIP}`;
+    const text = await (await get(TOKEN)).text();
+    expect(text).not.toContain(PHONE);
+    expect(text).not.toContain('Asha Reporter');
+  });
+
   it('omits attendedAt and lists no responders for a fresh blip', async () => {
     const body = await (await get(TOKEN)).json();
     expect(body.status).toBe('open');

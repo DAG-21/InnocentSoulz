@@ -66,7 +66,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
       <h1>Thank you, your report was sent</h1>
       <p>Keep this page&apos;s link to follow progress. Anyone with the link can see it.</p>
       <p role="status" data-testid="track-status">
-        <strong>Status:</strong> {statusText(t.status, t.helpersReached)}
+        <strong>Status:</strong> {statusText(t.status, t.helpersReached, t.need)}
       </p>
       <dl className="track-meta">
         <dt>Animal</dt>
@@ -98,7 +98,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
           ))}
         </ul>
       )}
-      <NearestResources lat={t.lat} lng={t.lng} helpersReached={t.helpersReached} />
+      <NearestResources lat={t.lat} lng={t.lng} helpersReached={t.helpersReached} need={t.need} />
     </>
   );
 }

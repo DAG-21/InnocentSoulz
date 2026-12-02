@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createBlipInputSchema } from './schemas';
-import { DEFAULT_ALERT_RADIUS_M } from './constants';
+import { DEFAULT_ALERT_RADIUS_M, LIVE_HELPER_TTL_MINUTES } from './constants';
 
 const valid = {
   lat: 12.97,
@@ -43,8 +43,37 @@ describe('createBlipInputSchema', () => {
   });
 });
 
+describe('createBlipInputSchema map-first fields', () => {
+  it('accepts a minimal payload and defaults animalCount to 1', () => {
+    const r = createBlipInputSchema.safeParse(valid);
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.animalCount).toBe(1);
+  });
+  it('accepts lost and all the new fields', () => {
+    const r = createBlipInputSchema.safeParse({
+      ...valid, need: 'lost', urgent: true, animalCount: 3, condition: ['conscious', 'can_move'],
+      landmark: 'Near the tea stall', reporterName: 'Asha', stillThere: true, canStay: false,
+    });
+    expect(r.success).toBe(true);
+  });
+  it('rejects an unknown condition', () => {
+    expect(createBlipInputSchema.safeParse({ ...valid, condition: ['flying'] }).success).toBe(false);
+  });
+  it('rejects animalCount 0 and 100', () => {
+    expect(createBlipInputSchema.safeParse({ ...valid, animalCount: 0 }).success).toBe(false);
+    expect(createBlipInputSchema.safeParse({ ...valid, animalCount: 100 }).success).toBe(false);
+  });
+  it('rejects over-long landmark and reporterName', () => {
+    expect(createBlipInputSchema.safeParse({ ...valid, landmark: 'a'.repeat(201) }).success).toBe(false);
+    expect(createBlipInputSchema.safeParse({ ...valid, reporterName: 'a'.repeat(81) }).success).toBe(false);
+  });
+});
+
 describe('constants', () => {
   it('DEFAULT_ALERT_RADIUS_M equals 3000', () => {
     expect(DEFAULT_ALERT_RADIUS_M).toBe(3000);
+  });
+  it('LIVE_HELPER_TTL_MINUTES equals 15 (matches interval in migration 0014)', () => {
+    expect(LIVE_HELPER_TTL_MINUTES).toBe(15);
   });
 });
