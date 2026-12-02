@@ -385,42 +385,18 @@ test('lost and urgent blips render distinctly and show their details', async ({ 
   }
 });
 
-test('the legend is keyboard operable and hides each layer', async ({ page }) => {
-  const name = uniqueType('Legend Clinic');
-  const type = uniqueType('Ewe');
-  await seedResource(name);
-  const blip = await seedBlip({ animalType: type });
-  try {
-    await page.goto('/');
-    await expect(marker(page, type)).toBeVisible();
-    const res = page.getByRole('button', { name: new RegExp(`^${name},`) });
-    await expect(res).toBeVisible();
-
-    const toggle = page.getByRole('button', { name: 'Legend', exact: true });
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await toggle.focus();
-    await page.keyboard.press('Enter');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-
-    const blipsBox = page.getByRole('checkbox', { name: /Animals needing help/ });
-    await blipsBox.focus();
-    await page.keyboard.press('Space');
-    await expect(blipsBox).not.toBeChecked();
-    await expect(marker(page, type)).toBeHidden();
-    await expect(res).toBeVisible();
-
-    await page.getByRole('checkbox', { name: /Hospitals, clinics/ }).uncheck();
-    await expect(res).toBeHidden();
-    await blipsBox.check();
-    await expect(marker(page, type)).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(toggle).toBeFocused();
-  } finally {
-    await withDb((sql) => sql`delete from resources where name = ${name}`);
-    await deleteBlip(blip.id);
+test('each category pill carries the badge its places have on the map', async ({ page }) => {
+  await page.goto('/');
+  for (const [name, glyph] of [
+    ['Animal hospitals', 'H'],
+    ['Animal clinics', 'C'],
+    ['Animal NGOs', 'N'],
+    ['Adoption centres', 'R'],
+    ['Ambulances', 'A'],
+  ]) {
+    await expect(page.getByRole('button', { name }).locator('.pill-badge')).toHaveText(glyph);
   }
+  await expect(page.getByRole('button', { name: 'Legend' })).toHaveCount(0);
 });
 
 for (const [width, height] of [
@@ -444,15 +420,11 @@ for (const [width, height] of [
       expect(await noHorizontalScroll(page)).toBe(true);
       const gutters = await page.evaluate(() => {
         const brand = document.querySelector('.map-search')!.getBoundingClientRect();
-        const legend = document.querySelector('.legend')!.getBoundingClientRect();
-        return { left: brand.left, right: window.innerWidth - legend.right };
+        return { left: brand.left, right: window.innerWidth - brand.right };
       });
       expect(gutters.left).toBeGreaterThanOrEqual(16);
       expect(gutters.right).toBeGreaterThanOrEqual(16);
 
-      await page.getByRole('button', { name: 'Legend', exact: true }).click();
-      expect(await noHorizontalScroll(page)).toBe(true);
-      await page.getByRole('button', { name: 'Legend', exact: true }).click();
       await marker(page, urgent).click();
       await expect(page.getByTestId('blip-details')).toBeVisible();
       expect(await noHorizontalScroll(page)).toBe(true);

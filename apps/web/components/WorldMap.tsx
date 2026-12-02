@@ -26,7 +26,6 @@ import {
 } from '../lib/resources';
 import { getSupabase } from '../lib/supabase';
 import LocateButton from './LocateButton';
-import MapLegend, { type LayerKey, type LayerVisibility } from './MapLegend';
 import MapSearch from './MapSearch';
 
 // MapLibre 6 derives its worker URL from its own module URL and only accepts http(s) URLs. Under webpack that URL
@@ -100,7 +99,6 @@ export default function WorldMap({ center }: { center?: LatLng }) {
   const [resources, setResources] = useState<MapResource[]>([]);
   const [helpers, setHelpers] = useState<LiveHelper[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [visible, setVisible] = useState<LayerVisibility>({ blips: true, resources: true, helpers: true });
   const [category, setCategory] = useState<PlaceCategory>('all');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -306,9 +304,7 @@ export default function WorldMap({ center }: { center?: LatLng }) {
   const selectedResource =
     selection?.kind === 'resource' ? (resources.find((r) => r.id === selection.id) ?? null) : null;
   const selectedHelper = selection?.kind === 'helper';
-  const shown = !!(selectedBlip || selectedResource || selectedHelper) && visible[
-    selection?.kind === 'blip' ? 'blips' : selection?.kind === 'resource' ? 'resources' : 'helpers'
-  ];
+  const shown = !!(selectedBlip || selectedResource || selectedHelper);
 
   useEffect(() => {
     if (shown) headingRef.current?.focus();
@@ -414,7 +410,6 @@ export default function WorldMap({ center }: { center?: LatLng }) {
   // Search result: make sure its marker is visible, fly there and open its card.
   const pickPlace = (r: MapResource, input: HTMLElement) => {
     setCategory((c) => (matchesCategory(r.type, c) ? c : 'all'));
-    setVisible((v) => (v.resources ? v : { ...v, resources: true }));
     userMovedRef.current = true;
     const duration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 600;
     mapRef.current?.flyTo({ center: [r.lng, r.lat], zoom: 16, duration });
@@ -422,18 +417,8 @@ export default function WorldMap({ center }: { center?: LatLng }) {
   };
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-  const toggle = (key: LayerKey) => setVisible((v) => ({ ...v, [key]: !v[key] }));
-  const worldClass = [
-    'world-map',
-    !visible.blips && 'hide-blips',
-    !visible.resources && 'hide-resources',
-    !visible.helpers && 'hide-helpers',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
   return (
-    <div className={worldClass} data-category={category}>
+    <div className="world-map" data-category={category}>
       <div
         ref={containerRef}
         className="map-canvas"
@@ -443,7 +428,6 @@ export default function WorldMap({ center }: { center?: LatLng }) {
       />
       <MapSearch resources={resources} category={category} onCategory={chooseCategory} onPick={pickPlace} />
       <LocateButton mapRef={mapRef} ready={mapReady} onLocate={() => (userMovedRef.current = true)} />
-      <MapLegend visible={visible} counts={{ blips: blips.length, resources: resources.length, helpers: helpers.length }} onToggle={toggle} />
       <p role="status" className="map-note">
         {refreshFailed ? 'Could not refresh animals nearby. Retrying…' : ''}
       </p>

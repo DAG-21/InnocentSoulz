@@ -393,151 +393,6 @@ body[data-report-open] .locate-note {
   transform: translate(-50%, -50%);
 }
 
-/* Floating controls */
-.map-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  font: inherit;
-  font-weight: 600;
-  color: var(--fg);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  box-shadow: 0 2px 8px rgba(31, 41, 51, 0.18);
-  cursor: pointer;
-}
-
-.legend {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.5rem;
-  max-width: calc(100% - 2rem);
-}
-
-.legend-icon {
-  width: 0.875rem;
-  height: 0.75rem;
-  background: linear-gradient(
-    var(--fg) 0 2px,
-    transparent 2px 5px,
-    var(--fg) 5px 7px,
-    transparent 7px 10px,
-    var(--fg) 10px 12px
-  );
-}
-
-.legend-panel {
-  width: 19rem;
-  max-width: 100%;
-  padding: 0.75rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  box-shadow: 0 6px 20px rgba(31, 41, 51, 0.22);
-}
-
-.legend-panel[hidden] {
-  display: none;
-}
-
-.legend-panel ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.legend-row {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-height: 2.75rem;
-  margin: 0;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.legend-row input {
-  flex: none;
-  width: 1.25rem;
-  min-height: 0;
-  height: 1.25rem;
-  padding: 0;
-  accent-color: var(--accent);
-}
-
-.legend-label {
-  flex: 1;
-  line-height: 1.25;
-}
-
-.legend-count {
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.legend-key,
-.legend-credit {
-  margin: 0.5rem 0 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.legend-key {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.legend-key .swatch:not(:first-child) {
-  margin-left: 0.75rem;
-}
-
-.swatch {
-  display: inline-block;
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  border: 2px solid #fff;
-  box-shadow: 0 0 0 1px rgba(31, 41, 51, 0.45);
-}
-
-.swatch-blip {
-  background: var(--accent);
-  border-radius: 50%;
-}
-
-.swatch-resource {
-  background: #1d5fa8;
-  border-radius: 0.25rem;
-}
-
-.swatch-helper {
-  background: #1b7f5a;
-  border-radius: 2px;
-  transform: rotate(45deg) scale(0.85);
-}
-
-.swatch-urgent {
-  background: #c1121f;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px #c1121f, 0 0 0 4px rgba(193, 18, 31, 0.3);
-}
-
-.swatch-lost {
-  background: #6d3fc0;
-  border-radius: 50%;
-  border-style: dashed;
-}
-
 .map-note {
   position: absolute;
   top: 4.5rem;
@@ -561,19 +416,6 @@ body[data-report-open] .locate-note {
 /* Zoom buttons and the attribution stack at the bottom left. */
 .map-screen .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
   margin: 0 0 0.5rem 0.5rem;
-}
-
-/* Phones: the legend is just the three-dash button. */
-@media (max-width: 47.99rem) {
-  .legend .map-chip {
-    width: 2.75rem;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .legend-text {
-    display: none;
-  }
 }
 
 /* Markers are DOM buttons so they stay visible when tiles fail. Shape plus colour, never colour alone. */
@@ -686,12 +528,6 @@ body[data-report-open] .locate-note {
   border-radius: 3px;
   background: #1b7f5a;
   transform: rotate(45deg);
-}
-
-.hide-blips .blip-marker,
-.hide-resources .resource-marker,
-.hide-helpers .helper-marker {
-  display: none;
 }
 
 /* Marker detail card: bottom sheet on phones, floating card on desktop. */
@@ -1676,12 +1512,12 @@ main:has(> .admin-shell) {
   margin: 0 0 0.25rem;
 }
 
-/* Search bar and category pills, under the brand and legend row. Right edge leaves room for the zoom buttons. */
+/* Search bar and category pills. */
 .map-search {
   position: absolute;
   top: 1rem;
   left: 1rem;
-  right: 4.25rem;
+  right: 1rem;
   z-index: 4;
   max-width: 30rem;
 }
@@ -1801,7 +1637,7 @@ main:has(> .admin-shell) {
   display: flex;
   gap: 0.5rem;
   /* Bleed to the screen edge so the row scrolls under the finger instead of being cut off. */
-  margin: 0.5rem -4.25rem 0 -1rem;
+  margin: 0.5rem -1rem 0 -1rem;
   padding: 0.125rem 1rem 0.5rem;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1827,6 +1663,43 @@ main:has(> .admin-shell) {
   box-shadow: 0 2px 6px rgba(31, 41, 51, 0.16);
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The same lettered badge the place has on the map. */
+.pill-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: #1d5fa8;
+  border-radius: 0.3rem;
+}
+
+.pill-badge[data-type='ambulance'] {
+  background: #0b7285;
+}
+
+.pill-badge[data-type='ngo'] {
+  background: #5f3dc4;
+}
+
+.pill-badge[data-type='adoption'] {
+  background: #c2255c;
+}
+
+.pill[aria-pressed='true'] .pill-badge {
+  box-shadow: 0 0 0 2px #fff;
 }
 
 .pill:hover {
@@ -1855,12 +1728,12 @@ main:has(> .admin-shell) {
 }
 
 @media (min-width: 48rem) {
-  /* Desktop: the search sits top and centre, level with the brand and legend, pills in one line below it. */
+  /* Desktop: the search sits top and centre, pills in one line below it. */
   .map-search {
     top: 1rem;
     left: 50%;
     right: auto;
-    width: min(50rem, calc(100vw - 26rem));
+    width: min(62rem, calc(100vw - 2rem));
     max-width: none;
     transform: translateX(-50%);
   }

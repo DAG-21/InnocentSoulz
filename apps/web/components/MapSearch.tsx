@@ -17,6 +17,8 @@ const KIND_LABEL: Record<string, string> = {
   other: 'Animal help',
 };
 
+const PILL_GLYPH: Record<string, string> = { hospital: 'H', clinic: 'C', ngo: 'N', adoption: 'R', ambulance: 'A' };
+
 /** Search box over the places directory plus a row of category pills. Pure UI: the map owns the data and the actions. */
 export default function MapSearch({
   resources,
@@ -134,6 +136,11 @@ export default function MapSearch({
             aria-pressed={category === key}
             onClick={() => onCategory(category === key && key !== 'all' ? 'all' : key)}
           >
+            {key !== 'all' && (
+              <span className="pill-badge" data-type={key} aria-hidden="true">
+                {PILL_GLYPH[key] ?? ''}
+              </span>
+            )}
             {label}
           </button>
         ))}
