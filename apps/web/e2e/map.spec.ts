@@ -249,6 +249,7 @@ test('after reporting, nearest resources show even when none are within 3 km', a
   try {
     await page.goto('/report'); // redirects to /?report=1, which opens the modal
     await expect(page.getByRole('dialog', { name: 'New report' })).toBeVisible();
+    await page.getByRole('button', { name: 'Add photos' }).click();
     await page.getByRole('button', { name: 'Take photo of the animal' }).click();
     await page.getByRole('button', { name: 'Take photo of the surroundings' }).click();
     await expect(page.getByTestId('photo')).toHaveCount(2);
