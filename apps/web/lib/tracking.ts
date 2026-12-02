@@ -3,9 +3,10 @@ export type TrackStatus = 'open' | 'responding' | 'attended';
 /** `null`/`undefined` while notification is still running; `false` when no helper could be alerted. */
 export type HelpersReached = boolean | null | undefined;
 
-export function statusText(status: TrackStatus, helpersReached: HelpersReached): string {
+export function statusText(status: TrackStatus, helpersReached: HelpersReached, need?: string): string {
   if (status === 'responding') return 'A helper is responding.';
   if (status === 'attended') return 'Attended. The animal has been helped.';
+  if (need === 'lost') return 'Open. No helpers are alerted for a lost animal. Our staff have been notified.';
   if (helpersReached === true) return 'Open. Nearby helpers have been alerted.';
   if (helpersReached === false) {
     return 'Open. We could not reach a nearby helper yet. Our staff have been notified. Please use the nearest help listed below.';
@@ -13,8 +14,9 @@ export function statusText(status: TrackStatus, helpersReached: HelpersReached):
   return 'Open. We are alerting nearby helpers.';
 }
 
-export function noResourcesText(helpersReached: HelpersReached): string {
+export function noResourcesText(helpersReached: HelpersReached, need?: string): string {
   const base = 'We do not have clinics, NGOs or ambulances listed yet.';
+  if (need === 'lost') return `${base} No helpers are alerted for a lost animal. Our staff have been notified.`;
   if (helpersReached === true) return `${base} Helpers have been alerted.`;
   if (helpersReached === false) return `${base} No helper could be reached yet, and our staff have been notified.`;
   return `${base} We are still alerting helpers.`;
@@ -40,3 +42,7 @@ export function reporterIp(h: { get(name: string): string | null }): string | un
 export function trackForwardHeaders(ip: string | undefined, secret: string | undefined): Record<string, string> {
   return ip && secret ? { 'x-reporter-ip': ip, 'x-track-secret': secret } : {};
 }
+
+/** Success copy for a lost-animal report: it is shown on the map and staff are told, but no helper is alerted. */
+export const LOST_REPORT_TEXT =
+  'No helpers are alerted for a lost animal. Our staff were notified and your report is now on the map.';

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireAdmin } from '../../../../lib/admin/auth';
 import { formatWhen, noticeFor } from '../../../../lib/admin/format';
+import { alertKindLabel, needLabel } from '../../../../lib/admin/labels';
 import { resolveAlert } from '../../actions';
 
 export const metadata: Metadata = { title: 'Alerts' };
@@ -13,11 +14,6 @@ interface AlertRow {
   created_at: string;
   blips: { animal_type: string; need: string; status: string } | null;
 }
-
-const KIND_LABELS: Record<string, string> = {
-  no_helper_in_range: 'No helper in range',
-  no_helper_reached: 'Helpers matched but none reached',
-};
 
 export default async function AdminAlertsPage({
   searchParams,
@@ -63,11 +59,11 @@ export default async function AdminAlertsPage({
             <tbody>
               {alerts.map((a) => (
                 <tr key={a.id}>
-                  <th scope="row">{KIND_LABELS[a.kind] ?? a.kind}</th>
+                  <th scope="row">{alertKindLabel(a.kind)}</th>
                   <td>
                     {a.blips ? (
                       <Link href="/admin/blips?filter=all">
-                        {a.blips.animal_type}, {a.blips.need} ({a.blips.status})
+                        {a.blips.animal_type}, {needLabel(a.blips.need)} ({a.blips.status})
                       </Link>
                     ) : (
                       'None'
@@ -77,7 +73,7 @@ export default async function AdminAlertsPage({
                   <td>
                     <form action={resolveAlert}>
                       <input type="hidden" name="alertId" value={a.id} />
-                      <button className="btn" type="submit" aria-label={`Resolve alert ${KIND_LABELS[a.kind] ?? a.kind} raised ${formatWhen(a.created_at)}`}>
+                      <button className="btn" type="submit" aria-label={`Resolve alert ${alertKindLabel(a.kind)} raised ${formatWhen(a.created_at)}`}>
                         Resolve
                       </button>
                     </form>

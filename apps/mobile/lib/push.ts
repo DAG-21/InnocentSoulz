@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { blipIdFromPushData, registerPushToken, unregisterPushToken } from './blips';
+import { stopLiveSharing } from './location';
 
 export type PushStatus =
   | 'unknown' // not checked yet
@@ -158,6 +159,15 @@ export async function signOutWithPushCleanup(client: SupabaseClient): Promise<{ 
     console.warn('push unregister failed', pushError);
   }
   resetPushState();
+  // Stop sharing the live position while the session can still authorise the delete.
+  let stopTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([stopLiveSharing(client), new Promise<void>((r) => (stopTimer = setTimeout(r, SIGN_OUT_UNREGISTER_TIMEOUT_MS)))]);
+  } catch {
+    // best effort: the 15-minute freshness window hides a stale row anyway
+  } finally {
+    clearTimeout(stopTimer);
+  }
   await client.auth.signOut();
   return { pushError };
 }

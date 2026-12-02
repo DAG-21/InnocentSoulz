@@ -244,7 +244,7 @@ describe('sign-out and push cleanup', () => {
     }) as any);
 
     const result = await signOutWithPushCleanup(fake.client);
-    expect(order).toEqual(['unregister_push_token', 'signOut']);
+    expect(order).toEqual(['unregister_push_token', 'stop_sharing_location', 'signOut']);
     expect(result.pushError).toBeUndefined();
     expect(fake.state.tokens.size).toBe(0);
     expect(fake.state.session).toBeNull();

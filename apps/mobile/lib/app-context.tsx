@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { fetchMyHelper } from './helpers';
+import { haltLiveSharingLocally } from './location';
 
 interface AppState {
   client: SupabaseClient;
@@ -29,7 +30,9 @@ export function AppProvider({ client, children }: { client: SupabaseClient; chil
     client.auth.getSession().then(({ data }) => {
       if (active && !holding.current) setSession(data.session ?? null);
     });
-    const { data } = client.auth.onAuthStateChange((_event, next) => {
+    const { data } = client.auth.onAuthStateChange((event, next) => {
+      // A sign-out we did not start (token expiry): stop the 60 s update loop locally.
+      if (event === 'SIGNED_OUT') haltLiveSharingLocally();
       if (!holding.current) setSession(next ?? null);
     });
     return () => {

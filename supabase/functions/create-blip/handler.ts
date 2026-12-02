@@ -177,9 +177,14 @@ async function store(
     const radius = Number(setting?.value ?? DEFAULT_DUPLICATE_RADIUS_M);
     const point = tx`extensions.st_setsrid(extensions.st_makepoint(${input.lng}::float8, ${input.lat}::float8), 4326)::extensions.geography`;
 
-    const [dup] = await tx<{ id: string }[]>`
+    // A lost report is never merged into, and never merges into, another blip.
+    const isLost = input.need === 'lost';
+    const [dup] = isLost
+      ? []
+      : await tx<{ id: string }[]>`
       select id from blips
       where lower(btrim(animal_type)) = lower(btrim(${input.animalType}))
+        and need <> 'lost'
         and status in ('open', 'responding')
         and extensions.st_dwithin(location, ${point}, ${radius}::float8)
       order by extensions.st_distance(location, ${point})
@@ -194,15 +199,21 @@ async function store(
       // A merged reporter's phone is kept (staff-only) when the blip has none; never overwritten.
       await tx`update blips set report_count = report_count + 1,
                tracking_token_hashes = array_append(tracking_token_hashes, ${tokenHash}),
+               urgent = urgent or ${input.urgent ?? false},
+               reporter_name = case when nullif(contact_phone, '') is null and ${input.contactPhone || null}::text is not null
+                                    then ${input.reporterName ?? null}::text else reporter_name end,
                contact_phone = coalesce(nullif(contact_phone, ''), ${input.contactPhone || null})
                where id = ${blipId}`;
     } else {
       const inserted = await tx<{ id: string }[]>`
         insert into blips (id, location, animal_type, need, description, contact_phone,
-                           tracking_token_hashes, idempotency_key)
+                           tracking_token_hashes, idempotency_key, urgent, animal_count, condition,
+                           landmark, reporter_name, still_there, can_stay)
         values (${crypto.randomUUID()}, ${point}, ${input.animalType.trim()}, ${input.need},
                 ${input.description}, ${input.contactPhone ?? null}, ${[tokenHash]}::text[],
-                ${input.idempotencyKey})
+                ${input.idempotencyKey}, ${isLost ? false : (input.urgent ?? false)}, ${input.animalCount},
+                ${input.condition ?? []}::text[], ${input.landmark ?? null}, ${input.reporterName ?? null},
+                ${input.stillThere ?? null}, ${input.canStay ?? null})
         on conflict (idempotency_key) do nothing
         returning id`;
       if (inserted.length === 0) {
@@ -211,6 +222,11 @@ async function store(
         return { blipId: existing.id, merged: false, notify: false };
       }
       blipId = inserted[0].id;
+      if (isLost) {
+        // Staff are alerted instead of volunteers; one alert per blip.
+        await tx`insert into admin_alerts (blip_id, kind) values (${blipId}, 'lost_animal_report')
+                 on conflict (blip_id) where kind = 'lost_animal_report' do nothing`;
+      }
     }
 
     const taken = new Set(
@@ -228,6 +244,6 @@ async function store(
       await deps.uploadPhoto(path, photo.bytes, photo.contentType);
       await tx`insert into blip_photos (blip_id, path, kind) values (${blipId}, ${path}, ${photo.kind})`;
     }
-    return { blipId, merged: !!dup, notify: !dup };
+    return { blipId, merged: !!dup, notify: !dup && !isLost };
   });
 }

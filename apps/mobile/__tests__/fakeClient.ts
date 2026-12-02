@@ -29,6 +29,15 @@ export function createFakeClient() {
     /** What blips_in_my_area would return (the RPC does the radius filtering, not the fake). */
     blips: [] as Row[],
     tokens: new Map<string, string>(),
+    /** Live-location rows by helper id (share_live_location / stop_sharing_location). */
+    live: new Map<string, { lat: number; lng: number }>(),
+    /** `${helperId}:${blipId}` for every claim_blip. */
+    claims: new Set<string>(),
+    /** Reporter contact by blip id, returned by blip_contact only to a claiming helper. */
+    contacts: {} as Record<
+      string,
+      { contact_phone: string | null; reporter_name: string | null; still_there?: boolean | null; can_stay?: boolean | null }
+    >,
     rpcCalls: [] as { name: string; args: Row }[],
     /** Make an RPC fail with this message, by function name. */
     rpcErrors: {} as Record<string, string>,
@@ -88,11 +97,23 @@ export function createFakeClient() {
       case 'claim_blip':
         if (!blip) return { data: null, error: { message: 'blip not found' } };
         if (blip.status === 'open') blip.status = 'responding';
+        state.claims.add(`${uid}:${blip.id}`);
         return { data: null, error: null };
       case 'mark_attended':
         if (!blip) return { data: null, error: { message: 'blip not found' } };
         blip.status = 'attended';
         blip.attended_note = args.p_note;
+        return { data: null, error: null };
+      case 'blip_contact':
+        return {
+          data: state.claims.has(`${uid}:${args.p_blip_id}`) && state.contacts[args.p_blip_id] ? [state.contacts[args.p_blip_id]] : [],
+          error: null,
+        };
+      case 'share_live_location':
+        state.live.set(uid, { lat: args.p_lat, lng: args.p_lng });
+        return { data: null, error: null };
+      case 'stop_sharing_location':
+        state.live.delete(uid);
         return { data: null, error: null };
       case 'unregister_push_token':
         if (state.tokens.get(args.p_token) === uid) state.tokens.delete(args.p_token);
@@ -162,6 +183,9 @@ export function createFakeClient() {
       state.requireConfirmation = false;
       state.blips = [];
       state.tokens.clear();
+      state.live.clear();
+      state.claims.clear();
+      state.contacts = {};
       state.rpcCalls.length = 0;
       state.rpcErrors = {};
       state.gate = null;

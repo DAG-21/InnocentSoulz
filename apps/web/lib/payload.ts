@@ -1,4 +1,4 @@
-import type { NeedType } from 'shared';
+import type { AnimalType, Condition, NeedType } from 'shared';
 
 export type PhotoKind = 'animal' | 'surroundings';
 export interface DraftPhoto {
@@ -12,12 +12,38 @@ export interface ReportDraft {
   need: NeedType;
   description: string;
   contactPhone: string;
+  urgent: boolean;
+  animalCount: number;
+  condition: Condition[];
+  landmark: string;
+  reporterName: string;
+  /** null = not answered (the optional toggles start unanswered and are then omitted). */
+  stillThere: boolean | null;
+  canStay: boolean | null;
   photos: DraftPhoto[];
   idempotencyKey: string;
 }
 
 export const MAX_PHOTOS = 5;
 export const MAX_DESCRIPTION = 1000;
+
+export const ANIMAL_LABELS: Record<AnimalType, string> = {
+  dog: 'Dog',
+  cat: 'Cat',
+  cow: 'Cow',
+  bird: 'Bird',
+  other: 'Other',
+};
+
+/** The urgent switch does not apply to lost animals (they are never urgent alerts). */
+export const urgentAllowed = (need: NeedType) => need !== 'lost';
+
+/** Value sent as `animalType`: the button label, or the free text typed under "Other" (falls back to "Other"). */
+export function animalTypeValue(animal: AnimalType | '', otherText: string): string {
+  if (!animal) return '';
+  if (animal === 'other') return otherText.trim() || ANIMAL_LABELS.other;
+  return ANIMAL_LABELS[animal];
+}
 
 export const buildPhotoName = (kind: PhotoKind, n: number) => `${kind}-${n}.jpg`;
 
@@ -30,6 +56,8 @@ function named(photos: DraftPhoto[]) {
 export function buildRequestBody(draft: ReportDraft, turnstileToken: string): FormData {
   const photos = named(draft.photos);
   const phone = draft.contactPhone.trim();
+  const landmark = draft.landmark.trim();
+  const name = draft.reporterName.trim();
   const payload = {
     lat: draft.lat,
     lng: draft.lng,
@@ -37,6 +65,13 @@ export function buildRequestBody(draft: ReportDraft, turnstileToken: string): Fo
     need: draft.need,
     description: draft.description,
     ...(phone ? { contactPhone: phone } : {}),
+    ...(draft.urgent && urgentAllowed(draft.need) ? { urgent: true } : {}),
+    animalCount: draft.animalCount,
+    ...(draft.condition.length ? { condition: draft.condition } : {}),
+    ...(landmark ? { landmark } : {}),
+    ...(name ? { reporterName: name } : {}),
+    ...(draft.stillThere !== null ? { stillThere: draft.stillThere } : {}),
+    ...(draft.canStay !== null ? { canStay: draft.canStay } : {}),
     photoPaths: photos.map((p) => p.name),
     idempotencyKey: draft.idempotencyKey,
     turnstileToken,
