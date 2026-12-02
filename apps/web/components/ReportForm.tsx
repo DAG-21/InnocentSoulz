@@ -112,7 +112,7 @@ export function ReportForm({
   // Camera
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const [camera, setCamera] = useState<DeviceState>('starting');
+  const [camera, setCamera] = useState<DeviceState>('idle');
   const [cameraAttempt, setCameraAttempt] = useState(0);
 
   // Location
@@ -188,6 +188,8 @@ export function ReportForm({
   };
 
   useEffect(() => {
+    // The camera stays off until the person taps "Add photos" (or "Try again").
+    if (cameraAttempt === 0) return;
     let cancelled = false;
     setCamera('starting');
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -535,16 +537,22 @@ export function ReportForm({
             <p className="hint">
               At least one of the animal and one of the surroundings (up to {MAX_PHOTOS}). Taken with your camera.
             </p>
+            {camera === 'idle' && (
+              <button type="button" className="btn btn-primary" onClick={() => setCameraAttempt((n) => n + 1)}>
+                Add photos
+              </button>
+            )}
             <video
               ref={videoRef}
               className="viewfinder"
+              style={camera === 'idle' ? { display: 'none' } : undefined}
               autoPlay
               playsInline
               muted
               aria-label="Camera preview"
               onLoadedData={() => setCamera((c) => (c === 'starting' ? 'ready' : c))}
             />
-            <div className="row photo-actions">
+            <div className="row photo-actions" style={camera === 'idle' ? { display: 'none' } : undefined}>
               <button
                 type="button"
                 className="btn"
@@ -690,7 +698,7 @@ export function ReportForm({
               </button>
             </div>
           )}
-          {!token && !sending && camera === 'ready' && gps === 'ready' && (
+          {!token && !sending && (camera === 'ready' || camera === 'idle') && gps === 'ready' && (
             <p className="hint" data-testid="send-reason">
               Complete the check above to send.
             </p>

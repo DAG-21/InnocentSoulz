@@ -558,17 +558,22 @@ body[data-report-open] .locate-note {
   display: none;
 }
 
-/* Keep MapLibre's own controls clear of the floating header and legend. */
-.map-screen .maplibregl-ctrl-top-right {
-  margin-top: 4rem;
-}
-
-.map-screen .maplibregl-ctrl-top-right .maplibregl-ctrl {
-  margin: 0 1rem 0 0;
-}
-
+/* Zoom buttons and the attribution stack at the bottom left. */
 .map-screen .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
   margin: 0 0 0.5rem 0.5rem;
+}
+
+/* Phones: the legend is just the three-dash button. */
+@media (max-width: 47.99rem) {
+  .legend .map-chip {
+    width: 2.75rem;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .legend-text {
+    display: none;
+  }
 }
 
 /* Markers are DOM buttons so they stay visible when tiles fail. Shape plus colour, never colour alone. */
@@ -1674,9 +1679,9 @@ main:has(> .admin-shell) {
 /* Search bar and category pills, under the brand and legend row. Right edge leaves room for the zoom buttons. */
 .map-search {
   position: absolute;
-  top: 4.25rem;
+  top: 1rem;
   left: 1rem;
-  right: 4rem;
+  right: 4.25rem;
   z-index: 4;
   max-width: 30rem;
 }
@@ -1796,7 +1801,7 @@ main:has(> .admin-shell) {
   display: flex;
   gap: 0.5rem;
   /* Bleed to the screen edge so the row scrolls under the finger instead of being cut off. */
-  margin: 0.5rem -4rem 0 -1rem;
+  margin: 0.5rem -4.25rem 0 -1rem;
   padding: 0.125rem 1rem 0.5rem;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1886,4 +1891,15 @@ body[data-report-open] .map-search {
   .pill {
     transition: none;
   }
+}
+
+/* Admin: the small map for placing a pin. */
+.pin-picker {
+  width: 100%;
+  height: 20rem;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  background: #e6ecef;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
 }

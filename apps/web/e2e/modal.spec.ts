@@ -19,6 +19,7 @@ async function openModal(page: Page) {
 }
 
 async function takePhotos(page: Page) {
+  await page.getByRole('button', { name: 'Add photos' }).click();
   await page.getByRole('button', { name: 'Take photo of the animal' }).click();
   await page.getByRole('button', { name: 'Take photo of the surroundings' }).click();
   await expect(page.getByTestId('photo')).toHaveCount(2);

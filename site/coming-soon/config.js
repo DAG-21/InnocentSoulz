@@ -1,0 +1,2 @@
+// Public values (the anon key is designed to be public; it can only call what the database allows anonymously).
+window.SITE_CONFIG = { url: "https://zhvtbnbqvymgmilmmqkc.supabase.co", key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpodnRibmJxdnltZ21pbG1tcWtjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NjYzMzksImV4cCI6MjExMTU0MjMzOX0.kltV8Qjjz7jp6O7U7YstZ0vfSK7mKvM1cycjyy9C1ck" };

@@ -5,6 +5,8 @@ const ok: SubmitState = { camera: 'ready', gps: 'ready', hasLocation: true, hasT
 
 describe('canSubmit', () => {
   it('allows a fully ready form', () => expect(canSubmit(ok)).toBe(true));
+  it('allows a camera that was never opened (photos are checked separately)', () =>
+    expect(canSubmit({ ...ok, camera: 'idle' })).toBe(true));
   it.each(['starting', 'denied', 'unavailable'] as const)('blocks when the camera is %s', (camera) =>
     expect(canSubmit({ ...ok, camera })).toBe(false));
   it.each(['starting', 'denied', 'unavailable'] as const)('blocks when location is %s', (gps) =>

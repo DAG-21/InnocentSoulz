@@ -14,6 +14,7 @@ async function openModal(page: Page) {
 // "Other" plus a unique free-text animal keeps tests from merging into each other at the same spot.
 async function fillReport(page: Page, animalType: string) {
   await openModal(page);
+  await page.getByRole('button', { name: 'Add photos' }).click();
   await page.getByRole('button', { name: 'Take photo of the animal' }).click();
   await page.getByRole('button', { name: 'Take photo of the surroundings' }).click();
   await expect(page.getByTestId('photo')).toHaveCount(2);

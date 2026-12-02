@@ -7,6 +7,7 @@ import { isAdminClaims } from '../../lib/admin/claim';
 import { MAX_CSV_BYTES, validateResourceCsv, type RowError } from '../../lib/admin/csv';
 import { createServiceClient } from '../../lib/admin/service';
 import { SETTING_LIMITS, validateSettings, type SettingKey } from '../../lib/admin/settings';
+import { validatePlace, type PlaceErrors, type PlaceInput } from '../../lib/admin/places';
 import { createSupabaseServer } from '../../lib/admin/supabaseServer';
 
 // Every action below re-verifies the admin claim itself (getAdmin) before doing anything.
@@ -140,4 +141,51 @@ export async function deleteResource(formData: FormData): Promise<void> {
   const { error } = await admin.supabase.from('resources').delete().eq('id', id);
   if (error) redirect('/admin/directory?notice=error');
   revalidatePath('/admin/directory');
+  redirect('/admin/directory?notice=deleted');
+}
+
+export interface PlaceState {
+  message?: string;
+  errors?: PlaceErrors;
+  values?: PlaceInput;
+}
+
+/** Adds a place (no placeId) or saves changes to one, including a moved pin. */
+export async function savePlace(_prev: PlaceState, formData: FormData): Promise<PlaceState> {
+  const admin = await getAdmin();
+  if (!admin) redirect('/admin/login');
+  const text = (k: string) => {
+    const v = formData.get(k);
+    return typeof v === 'string' ? v : '';
+  };
+  const values: PlaceInput = {
+    type: text('type'),
+    name: text('name'),
+    phone: text('phone'),
+    address: text('address'),
+    coords: text('coords'),
+  };
+  const rawId = text('placeId');
+  const placeId = rawId === '' ? null : UUID.test(rawId) ? rawId : undefined;
+  if (placeId === undefined) return { message: 'That place id is not valid.', values };
+  const checked = validatePlace(values);
+  if (!checked.ok) return { errors: checked.errors, message: 'Fix the highlighted fields.', values };
+  const v = checked.value;
+  const { error } = await admin.supabase.rpc('admin_save_resource', {
+    p_id: placeId,
+    p_type: v.type,
+    p_name: v.name,
+    p_phone: v.phone,
+    p_address: v.address,
+    p_lat: v.lat,
+    p_lng: v.lng,
+  });
+  if (error) {
+    return {
+      message: error.code === 'P0002' ? 'That place no longer exists.' : 'The place was not saved (database error). Try again.',
+      values,
+    };
+  }
+  revalidatePath('/admin/directory');
+  redirect('/admin/directory?notice=saved');
 }

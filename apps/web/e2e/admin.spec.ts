@@ -296,6 +296,43 @@ test('CSV import adds valid rows and reports invalid rows without importing them
   await expect(page.getByRole('row', { name: /E2E Good Clinic/ })).toHaveCount(1);
 });
 
+test('admin adds a place, moves its pin, and the approximate note goes away', async ({ page }) => {
+  const name = `E2E Place ${RUN}`;
+  await loginAsAdmin(page);
+  try {
+    await page.goto('/admin/directory/new');
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Kind of place').selectOption('adoption');
+    await page.getByLabel('Address (optional)').fill('Bandra West (map pin is approximate)');
+    await page.getByRole('textbox', { name: 'Coordinates' }).fill('19.0600, 72.8300');
+    await page.getByRole('button', { name: 'Add place' }).click();
+    await expect(page.getByRole('status')).toContainText('The place was saved');
+
+    const [row] = await withDb((sql) => sql`select id, type, address from resources where name = ${name}`);
+    expect(row!.type).toBe('adoption');
+    expect(row!.address).toContain('approximate');
+
+    // The list flags it, and moving the pin on the edit page clears the note.
+    await page.goto('/admin/directory');
+    await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText('approximate');
+    await page.goto(`/admin/directory/${row!.id}`);
+    await page.getByRole('textbox', { name: 'Coordinates' }).fill('19.0700, 72.8400');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('status')).toContainText('The place was saved');
+    const [after] = await withDb((sql) => sql`select address, st_y(location::geometry) as lat from resources where id = ${row!.id}`);
+    expect(after!.address).toBe('Bandra West');
+    expect(Number(after!.lat)).toBeCloseTo(19.07, 4);
+
+    // A bad coordinate is refused and nothing changes.
+    await page.goto(`/admin/directory/${row!.id}`);
+    await page.getByRole('textbox', { name: 'Coordinates' }).fill('not coordinates');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('alert').first()).toContainText('Fix the highlighted fields');
+  } finally {
+    await withDb((sql) => sql`delete from resources where name = ${name}`);
+  }
+});
+
 test('a server action called by a non-admin session is refused', async ({ page }) => {
   const blip = await seedBlip('e2eadmin-alert');
   const alertId = randomUUID();
