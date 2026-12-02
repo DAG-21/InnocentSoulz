@@ -864,6 +864,63 @@ main:has(> .admin-shell) {
   outline: none;
 }
 
+/* Opening: the dim fades in while the sheet slides up from below with a soft landing, like a macOS or iOS sheet. */
+.report-overlay {
+  animation: sheet-dim-in 0.35s ease-out both;
+}
+
+.report-dialog {
+  animation: sheet-up 0.5s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.report-overlay.is-closing {
+  animation: sheet-dim-out 0.28s ease-in both;
+  pointer-events: none;
+}
+
+.report-overlay.is-closing .report-dialog {
+  animation: sheet-down 0.28s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(110%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-down {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(110%);
+  }
+}
+
+@keyframes sheet-dim-in {
+  from {
+    background: rgba(31, 41, 51, 0);
+  }
+}
+
+@keyframes sheet-dim-out {
+  to {
+    background: rgba(31, 41, 51, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .report-overlay,
+  .report-dialog,
+  .report-overlay.is-closing,
+  .report-overlay.is-closing .report-dialog {
+    animation: none;
+  }
+}
+
 @media (min-width: 640px) {
   .report-overlay {
     align-items: center;

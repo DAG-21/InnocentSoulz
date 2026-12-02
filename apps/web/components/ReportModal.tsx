@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ReportForm } from './ReportForm';
 
+/** Keep in step with the closing animation in globals.css. */
+const CLOSE_MS = 280;
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
@@ -19,6 +22,18 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   const [confirming, setConfirming] = useState(false);
+  // Closing slides the sheet back down first, then tells the parent to unmount it.
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const finishClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    closeTimer.current = setTimeout(() => onCloseRef.current(), still ? 0 : CLOSE_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   // While a send is in flight the form must stay mounted: unmounting would lose the tracking link, and a report
   // lost that way gets resent as a duplicate. Close, Esc and Discard are all unavailable until it settles.
   const [sending, setSending] = useState(false);
@@ -53,8 +68,8 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
   const requestClose = useCallback(() => {
     if (sendingRef.current) return;
     if (dirtyRef.current) setConfirming(true);
-    else onCloseRef.current();
-  }, []);
+    else finishClose();
+  }, [finishClose]);
 
   /** Focusable controls inside the dialog, minus the two trap sentinels and anything inert. */
   const focusables = () =>
@@ -119,7 +134,7 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="report-overlay">
+    <div className={closing ? 'report-overlay is-closing' : 'report-overlay'}>
       <div
         ref={dialogRef}
         className="report-dialog"
@@ -154,7 +169,7 @@ export function ReportModal({ onClose }: { onClose: () => void }) {
                 <button ref={keepRef} type="button" className="btn btn-primary" onClick={keepEditing}>
                   Keep editing
                 </button>
-                <button type="button" className="btn" disabled={sending} onClick={() => onCloseRef.current()}>
+                <button type="button" className="btn" disabled={sending} onClick={finishClose}>
                   Discard
                 </button>
               </div>
